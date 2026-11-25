@@ -1,5 +1,9 @@
 # Progreso
 
+## HC-09 — Enriquecimiento visual de ejercicios
+
+[HC-09-01](tasks/HC-09/HC-09-01.md) está completada y aceptada. El diseño de wger, multimedia opcional y selección persistida por aparición distingue el soporte de contratos del runtime actual; auditoría arquitectónica sin impacto. La persistencia/contrato, límites seguros de cambio y política de atribución quedan para las tareas de implementación; no hubo cambios funcionales.
+
 ## HC-08 — Flexibilidad de planificación semanal
 
 La planificación deportiva se organiza por semanas naturales y los días asignados son flexibles. [HC-08-01](tasks/HC-08/HC-08-01.md) está completada: reprogramación individual de una sesión pendiente dentro de su semana; pruebas locales e integración en `trakia_test` satisfactorias, auditoría arquitectónica sin hallazgos y smoke manual de jueves a domingo aceptado por el propietario. El modelo no garantiza una sola planificación por semana; el cambio protege frente a entradas de otros planes en el destino.

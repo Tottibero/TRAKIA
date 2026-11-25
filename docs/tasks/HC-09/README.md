@@ -1,0 +1,15 @@
+# HC-09 — Enriquecimiento visual de ejercicios
+
+Este bloque incorpora información e imágenes externas de ejercicios y selección de alternativas durante la ejecución. La planificación importada conserva la autoridad sobre las alternativas; el ejecutor online y sus resultados siguen siendo la fuente de verdad de la sesión.
+
+| Tarea | Estado | Objetivo |
+| --- | --- | --- |
+| [HC-09-01](HC-09-01.md) | Completada | Diseño técnico/funcional; verificaciones documentales y auditoría arquitectónica sin hallazgos bloqueantes; aceptación registrada. |
+| HC-09-02 | Prevista | Integración backend con wger, sujeta a las decisiones pendientes de HC-09-01. |
+| HC-09-03 | Prevista | Componentes multimedia reutilizables y estados de contenido opcional; requiere propuesta y aprobación visual. |
+| HC-09-04 | Prevista | Selección de alternativas en fuerza y superseries. |
+| HC-09-05 | Prevista | Alternativas en circuitos de rondas fijas y AMRAP. |
+| HC-09-06 | Prevista | Alternativas en HIIT e intervalos. |
+| HC-09-07 | Prevista | Verificación integral y cierre del bloque. |
+
+Las dependencias y decisiones abiertas están en [el diseño](exercise-enrichment-design.md). Las fichas de las tareas posteriores se crearán al autorizarlas; no son especificaciones aprobadas todavía.
