@@ -40,7 +40,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm'
 import { DataSource, EntityManager, In, QueryFailedError, Repository } from 'typeorm'
-import { ExerciseCatalogService } from '../exercises/exercises.module.js'
+import { ExerciseCatalogService, ExerciseEnrichmentService } from '../exercises/exercises.module.js'
 import { TrainingPlanService } from '../training-plans/training-plans.module.js'
 import { WorkoutExecutionRecord } from './workout-execution.entity.js'
 import { WorkoutExecutionProtectionService } from './workout-execution-protection.service.js'
@@ -78,6 +78,13 @@ export class WorkoutExecutionSnapshotInvalidError extends Error {
   constructor() {
     super('The planned session references exercises that cannot be resolved from the catalog.')
     this.name = 'WorkoutExecutionSnapshotInvalidError'
+  }
+}
+
+export class WorkoutExecutionSnapshotExerciseNotFoundError extends Error {
+  constructor() {
+    super('The execution snapshot does not contain the requested exercise.')
+    this.name = 'WorkoutExecutionSnapshotExerciseNotFoundError'
   }
 }
 
@@ -180,6 +187,7 @@ export class WorkoutExecutionStartService {
     private readonly protection: WorkoutExecutionProtectionService,
     private readonly plans: TrainingPlanService,
     private readonly exercises: ExerciseCatalogService,
+    private readonly enrichment: ExerciseEnrichmentService,
   ) {}
 
   async start(
@@ -263,6 +271,18 @@ export class WorkoutExecutionStartService {
       if (!record) return { state: 'none', execution: null }
       if (record.status !== 'paused') await this.expireAmrapIfDue(record, manager)
       return { state: 'open', execution: toStartResponse(record) }
+    })
+  }
+
+  async findSnapshotExerciseEnrichment(userId: string, executionId: string, exerciseKey: string) {
+    const record = await this.executions.findOneBy({ id: executionId, userId })
+    if (!record?.snapshot) throw new WorkoutExecutionSnapshotExerciseNotFoundError()
+    const exercise = record.snapshot.exercises.find((candidate) => candidate.key === exerciseKey)
+    if (!exercise) throw new WorkoutExecutionSnapshotExerciseNotFoundError()
+    return this.enrichment.findForSnapshotExercise({
+      key: exercise.key,
+      name: exercise.name,
+      externalReferences: exercise.externalReferences,
     })
   }
 
@@ -1314,6 +1334,7 @@ export class WorkoutExecutionStartService {
         name: exercise.name,
         category: exercise.category,
         supportedMetrics: exercise.supportedMetrics,
+        ...(exercise.externalReferences ? { externalReferences: exercise.externalReferences } : {}),
       })),
     })
     return snapshot

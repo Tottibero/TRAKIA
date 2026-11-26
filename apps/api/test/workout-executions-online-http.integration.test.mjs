@@ -305,6 +305,20 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
     const headers = { cookie, 'content-type': 'application/json' }
 
     assert.equal((await fetch(`${url}/workouts/executions/open`)).status, 401)
+    assert.equal((await fetch(`${url}/exercises/${foreignKey}/enrichment`)).status, 401)
+    const noReferenceEnrichment = await fetch(`${url}/exercises/${foreignKey}/enrichment`, {
+      headers: { cookie },
+    })
+    assert.equal(noReferenceEnrichment.status, 200)
+    assert.equal((await noReferenceEnrichment.json()).status, 'reference_missing')
+    assert.equal(
+      (
+        await fetch(`${url}/workouts/executions/${randomUUID()}/exercises/${foreignKey}/enrichment`, {
+          headers: { cookie },
+        })
+      ).status,
+      404,
+    )
     const rejectedPastStart = await fetch(`${url}/workouts/executions/start`, {
       method: 'POST',
       headers,

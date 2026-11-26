@@ -3,6 +3,7 @@ import {
   ActualMetricsSchema,
   WorkoutCorrectionSchema,
   WorkoutExecutionSchema,
+  WorkoutExecutionSnapshotSchema,
   WorkoutResultSchema,
   type WorkoutExecution,
 } from '../index.js'
@@ -812,5 +813,40 @@ describe('WorkoutExecutionSchema', () => {
     ).toBe(true)
     expect(ActualMetricsSchema.safeParse({ weightKg: Number.POSITIVE_INFINITY }).success).toBe(false)
     expect(ActualMetricsSchema.safeParse({ calories: Number.NaN }).success).toBe(false)
+  })
+
+  it('accepts legacy snapshots and validates optional catalog references in new snapshots', () => {
+    expect(WorkoutExecutionSnapshotSchema.safeParse(snapshot).success).toBe(true)
+    const withReferences = {
+      ...snapshot,
+      exercises: snapshot.exercises.map((exercise, index) =>
+        index === 0
+          ? {
+              ...exercise,
+              externalReferences: [
+                { provider: 'wger' as const, externalId: 12 },
+                { provider: 'youtube' as const, videoUrl: 'https://youtu.be/abcdefghijk' },
+              ],
+            }
+          : exercise,
+      ),
+    }
+    expect(WorkoutExecutionSnapshotSchema.safeParse(withReferences).success).toBe(true)
+    expect(
+      WorkoutExecutionSnapshotSchema.safeParse({
+        ...withReferences,
+        exercises: withReferences.exercises.map((exercise, index) =>
+          index === 0
+            ? {
+                ...exercise,
+                externalReferences: [
+                  { provider: 'wger', externalId: 12 },
+                  { provider: 'wger', externalId: 13 },
+                ],
+              }
+            : exercise,
+        ),
+      }).success,
+    ).toBe(false)
   })
 })

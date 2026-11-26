@@ -109,6 +109,10 @@ test('account-owned online workout execution persists and recovers a strength se
       name: 'Press banca',
       category: 'strength',
       supportedMetrics: ['reps', 'weight', 'rpe'],
+      externalReferences: [
+        { provider: 'wger', externalId: 73 },
+        { provider: 'youtube', videoUrl: 'https://youtu.be/abcdefghijk' },
+      ],
     })
     await exercises.createFromDefinition({
       key: 'plank',
@@ -146,7 +150,19 @@ test('account-owned online workout execution persists and recovers a strength se
     const sessionIds = Object.fromEntries(sessions.map(({ id, key }) => [key, id]))
     const protection = new WorkoutExecutionProtectionService(dataSource)
     const repository = dataSource.getRepository(WorkoutExecutionRecord)
-    const service = new WorkoutExecutionStartService(repository, dataSource, protection, plans, exercises)
+    const enrichment = {
+      findForSnapshotExercise: async () => {
+        throw new Error('not expected during start')
+      },
+    }
+    const service = new WorkoutExecutionStartService(
+      repository,
+      dataSource,
+      protection,
+      plans,
+      exercises,
+      enrichment,
+    )
     const startRequest = {
       requestId: randomUUID(),
       planId: savedPlan.id,
@@ -162,6 +178,10 @@ test('account-owned online workout execution persists and recovers a strength se
     const storedStart = await repository.findOneByOrFail({ id: started.execution.id })
     assert.equal(storedStart.deviceId, null)
     assert.deepEqual(storedStart.snapshot, started.execution.snapshot)
+    assert.deepEqual(storedStart.snapshot.exercises[0].externalReferences, [
+      { provider: 'wger', externalId: 73 },
+      { provider: 'youtube', videoUrl: 'https://youtu.be/abcdefghijk' },
+    ])
     await assert.rejects(
       service.start(userId, { ...startRequest, sessionId: sessionIds.tuesday }),
       WorkoutExecutionRequestConflictError,

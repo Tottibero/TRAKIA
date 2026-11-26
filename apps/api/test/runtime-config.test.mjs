@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-const { getCorsOrigins, getPort, getTrustedProxies } = await import('../dist/config/runtime-config.js')
+const { getCorsOrigins, getPort, getTrustedProxies, getWgerApiOrigin } =
+  await import('../dist/config/runtime-config.js')
 
 test('uses the default API port when PORT is unset', () => {
   assert.equal(getPort(undefined), 3033)
@@ -32,4 +33,12 @@ test('validates and deduplicates explicit CORS origins', () => {
 test('trusts only explicitly configured proxies', () => {
   assert.deepEqual(getTrustedProxies(undefined), [])
   assert.deepEqual(getTrustedProxies('10.0.0.1, 10.0.0.2,10.0.0.1'), ['10.0.0.1', '10.0.0.2'])
+})
+
+test('configures a secure wger API origin without accepting paths or credentials', () => {
+  assert.equal(getWgerApiOrigin(undefined), 'https://wger.de')
+  assert.equal(getWgerApiOrigin('https://wger.example'), 'https://wger.example')
+  assert.throws(() => getWgerApiOrigin('http://wger.example'), /HTTPS origin/)
+  assert.throws(() => getWgerApiOrigin('https://wger.example/api/v2'), /HTTPS origin/)
+  assert.throws(() => getWgerApiOrigin('https://user:pass@wger.example'), /HTTPS origin/)
 })

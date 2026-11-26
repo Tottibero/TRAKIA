@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { ExerciseCategorySchema, ExerciseMetricSchema } from '../exercises/exercise.js'
+import {
+  ExerciseCategorySchema,
+  ExerciseExternalReferencesSchema,
+  ExerciseMetricSchema,
+} from '../exercises/exercise.js'
 import {
   PlannedSessionSchema,
   type PlannedBlock,
@@ -47,6 +51,7 @@ export const WorkoutExerciseSnapshotSchema = z
     name: z.string().trim().min(1),
     category: ExerciseCategorySchema,
     supportedMetrics: z.array(ExerciseMetricSchema).min(1),
+    externalReferences: ExerciseExternalReferencesSchema,
   })
   .strict()
   .superRefine((exercise, context) => {

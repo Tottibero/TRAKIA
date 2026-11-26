@@ -86,6 +86,26 @@ test('workouts controller binds start and recovery to the authenticated user', a
   )
 })
 
+test('snapshot enrichment requires an authenticated user and a valid execution identity', async () => {
+  const calls = []
+  const controller = new WorkoutsController({
+    findSnapshotExerciseEnrichment: async (...args) => {
+      calls.push(args)
+      return { status: 'reference_missing' }
+    },
+  })
+  const path = { executionId: execution.id, exerciseKey: 'back-squat' }
+  await assert.rejects(controller.findSnapshotExerciseEnrichment({}, path), { status: 401 })
+  await assert.rejects(
+    controller.findSnapshotExerciseEnrichment({ authUserId: 'user' }, { ...path, executionId: 'invalid' }),
+    { status: 400 },
+  )
+  assert.deepEqual(await controller.findSnapshotExerciseEnrichment({ authUserId: 'owner' }, path), {
+    status: 'reference_missing',
+  })
+  assert.deepEqual(calls, [['owner', execution.id, 'back-squat']])
+})
+
 test('workouts controller rejects malformed inputs and classifies predictable conflicts', async () => {
   const controller = new WorkoutsController({
     start: async () => {

@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common'
 import {
   WorkoutExecutionOpenQuerySchema,
+  WorkoutSnapshotExerciseEnrichmentPathParamsSchema,
   WorkoutExecutionClosedSessionsQuerySchema,
   WorkoutExecutionClosedSessionsResponseSchema,
   WorkoutExecutionLegacyRequestQuerySchema,
@@ -58,6 +59,7 @@ import {
   WorkoutExecutionSessionProtectedError,
   WorkoutExecutionPlannedDateMismatchError,
   WorkoutExecutionSnapshotInvalidError,
+  WorkoutExecutionSnapshotExerciseNotFoundError,
   WorkoutExecutionStartService,
   WorkoutExecutionClosedError,
   WorkoutExecutionResultConflictError,
@@ -99,6 +101,25 @@ export class WorkoutsController {
     const userId = authenticatedUserId(request)
     try {
       return WorkoutExecutionOpenResponseSchema.parse(await this.starts.findOpen(userId))
+    } catch (error) {
+      throw toHttpException(error)
+    }
+  }
+
+  @Get(':executionId/exercises/:exerciseKey/enrichment')
+  async findSnapshotExerciseEnrichment(
+    @Req() request: AuthenticatedWorkoutRequest,
+    @Param() params: unknown,
+  ) {
+    const parsed = WorkoutSnapshotExerciseEnrichmentPathParamsSchema.safeParse(params)
+    if (!parsed.success) throw invalidRequest()
+    const userId = authenticatedUserId(request)
+    try {
+      return await this.starts.findSnapshotExerciseEnrichment(
+        userId,
+        parsed.data.executionId,
+        parsed.data.exerciseKey,
+      )
     } catch (error) {
       throw toHttpException(error)
     }
@@ -402,6 +423,12 @@ function invalidRequest(): BadRequestException {
 }
 
 function toHttpException(error: unknown): HttpException {
+  if (error instanceof WorkoutExecutionSnapshotExerciseNotFoundError) {
+    return new NotFoundException({
+      code: 'NOT_FOUND',
+      message: 'No se encontró el ejercicio de la ejecución.',
+    })
+  }
   if (error instanceof WorkoutExecutionWorkNotStartedError) {
     return new HttpException(
       WorkoutExecutionStartErrorSchema.parse({ code: 'WORK_NOT_STARTED', message: error.message }),

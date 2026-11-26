@@ -5,7 +5,7 @@ Este bloque incorpora información e imágenes externas de ejercicios y selecci�
 | Tarea | Estado | Objetivo |
 | --- | --- | --- |
 | [HC-09-01](HC-09-01.md) | Completada | Diseño técnico/funcional; verificaciones documentales y auditoría arquitectónica sin hallazgos bloqueantes; aceptación registrada. |
-| HC-09-02 | Prevista | Integración backend con wger, sujeta a las decisiones pendientes de HC-09-01. |
+| [HC-09-02](HC-09-02.md) | Completada | Integración backend autenticada con wger; verificaciones locales y auditoría arquitectónica sin bloqueos. Recomendación no bloqueante aceptada; revisión legal de atribución pendiente. |
 | HC-09-03 | Prevista | Componentes multimedia reutilizables y estados de contenido opcional; requiere propuesta y aprobación visual. |
 | HC-09-04 | Prevista | Selección de alternativas en fuerza y superseries. |
 | HC-09-05 | Prevista | Alternativas en circuitos de rondas fijas y AMRAP. |

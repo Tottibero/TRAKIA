@@ -51,8 +51,10 @@ function createHarness({
   initiallyOpen = false,
   plannedSession = session,
   exerciseCategories = {},
+  exerciseExternalReferences = {},
 } = {}) {
   const calls = []
+  const enrichmentCalls = []
   const rows = []
   let restElapsedMs = 90_000
   const repository = {
@@ -141,13 +143,28 @@ function createHarness({
           : exerciseCategories[key] === 'functional'
             ? ['reps', 'duration', 'rpe']
             : ['reps', 'weight'],
+      externalReferences: exerciseExternalReferences[key],
     }),
   }
-  const service = new WorkoutExecutionStartService(repository, dataSource, protection, plans, exercises)
+  const enrichment = {
+    findForSnapshotExercise: async (...args) => {
+      enrichmentCalls.push(args)
+      throw new Error('not expected during start')
+    },
+  }
+  const service = new WorkoutExecutionStartService(
+    repository,
+    dataSource,
+    protection,
+    plans,
+    exercises,
+    enrichment,
+  )
   recordsByService.set(service, rows)
   return {
     calls,
     rows,
+    enrichmentCalls,
     setRestElapsedMs: (milliseconds) => {
       restElapsedMs = milliseconds
     },
@@ -374,6 +391,44 @@ test('start reserves a backend snapshot after account and shared session locks w
   assert.ok(
     calls.findIndex((call) => Array.isArray(call) && call[0] === 'session-lock') < calls.indexOf('save'),
   )
+})
+
+test('new snapshots preserve external references and do not query wger during start', async () => {
+  const references = {
+    'back-squat': [
+      { provider: 'wger', externalId: 73 },
+      { provider: 'youtube', videoUrl: 'https://youtu.be/abcdefghijk' },
+    ],
+  }
+  const { service, enrichmentCalls } = createHarness({ exerciseExternalReferences: references })
+  const result = await service.start(userId, request)
+  const squat = result.execution.snapshot.exercises.find(({ key }) => key === 'back-squat')
+  assert.deepEqual(squat.externalReferences, references['back-squat'])
+  assert.deepEqual(enrichmentCalls, [])
+})
+
+test('snapshot enrichment uses the authenticated owner and stored snapshot identity', async () => {
+  const { service, rows } = createHarness({
+    exerciseExternalReferences: {
+      'back-squat': [{ provider: 'wger', externalId: 73 }],
+    },
+  })
+  const started = await service.start(userId, request)
+  const calls = []
+  service.enrichment.findForSnapshotExercise = async (input) => {
+    calls.push(input)
+    return { exerciseKey: input.key, exerciseName: input.name, status: 'reference_missing' }
+  }
+  const response = await service.findSnapshotExerciseEnrichment(userId, started.execution.id, 'back-squat')
+  assert.equal(response.exerciseName, 'Back squat')
+  assert.deepEqual(calls[0].externalReferences, [{ provider: 'wger', externalId: 73 }])
+  await assert.rejects(
+    service.findSnapshotExerciseEnrichment('another-user', started.execution.id, 'back-squat'),
+  )
+  await assert.rejects(
+    service.findSnapshotExerciseEnrichment(userId, started.execution.id, 'outside-snapshot'),
+  )
+  assert.equal(rows.length, 1)
 })
 
 test('planned sessions reject yesterday and tomorrow without reserving or creating an execution', async () => {

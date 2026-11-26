@@ -6,14 +6,15 @@ export type ExerciseCategory = z.infer<typeof ExerciseCategorySchema>
 export const ExerciseMetricSchema = z.enum(['reps', 'weight', 'duration', 'distance', 'rpe', 'calories'])
 export type ExerciseMetric = z.infer<typeof ExerciseMetricSchema>
 
-const WgerReferenceSchema = z
+export const WgerExerciseReferenceSchema = z
   .object({
     provider: z.literal('wger'),
     externalId: z.number().int().positive(),
   })
   .strict()
+export type WgerExerciseReference = z.infer<typeof WgerExerciseReferenceSchema>
 
-const YoutubeReferenceSchema = z
+export const YoutubeExerciseReferenceSchema = z
   .object({
     provider: z.literal('youtube'),
     videoUrl: z.url().refine((value) => youtubeVideoId(value) !== undefined, {
@@ -21,12 +22,18 @@ const YoutubeReferenceSchema = z
     }),
   })
   .strict()
+export type YoutubeExerciseReference = z.infer<typeof YoutubeExerciseReferenceSchema>
 
 export const ExerciseExternalReferenceSchema = z.discriminatedUnion('provider', [
-  WgerReferenceSchema,
-  YoutubeReferenceSchema,
+  WgerExerciseReferenceSchema,
+  YoutubeExerciseReferenceSchema,
 ])
 export type ExerciseExternalReference = z.infer<typeof ExerciseExternalReferenceSchema>
+
+export const ExerciseExternalReferencesSchema = z
+  .array(ExerciseExternalReferenceSchema)
+  .optional()
+  .superRefine(validateReferences)
 
 const ExerciseDefinitionFields = {
   key: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
@@ -36,7 +43,7 @@ const ExerciseDefinitionFields = {
   description: z.string().optional(),
   category: ExerciseCategorySchema,
   supportedMetrics: z.array(ExerciseMetricSchema).min(1),
-  externalReferences: z.array(ExerciseExternalReferenceSchema).optional(),
+  externalReferences: ExerciseExternalReferencesSchema,
 }
 
 function youtubeVideoId(value: string): string | undefined {
@@ -99,7 +106,7 @@ function validateReferences(
 const ExerciseFieldsSchema = z
   .object(ExerciseDefinitionFields)
   .strict()
-  .superRefine(({ supportedMetrics, externalReferences }, context) => {
+  .superRefine(({ supportedMetrics }, context) => {
     if (new Set(supportedMetrics).size !== supportedMetrics.length) {
       context.addIssue({
         code: 'custom',
@@ -107,7 +114,6 @@ const ExerciseFieldsSchema = z
         message: 'Supported metrics must be unique',
       })
     }
-    validateReferences(externalReferences, context)
   })
 
 export const ExerciseDefinitionSchema = ExerciseFieldsSchema

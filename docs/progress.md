@@ -2,7 +2,7 @@
 
 ## HC-09 — Enriquecimiento visual de ejercicios
 
-[HC-09-01](tasks/HC-09/HC-09-01.md) está completada y aceptada. El diseño de wger, multimedia opcional y selección persistida por aparición distingue el soporte de contratos del runtime actual; auditoría arquitectónica sin impacto. La persistencia/contrato, límites seguros de cambio y política de atribución quedan para las tareas de implementación; no hubo cambios funcionales.
+[HC-09-01](tasks/HC-09/HC-09-01.md) y [HC-09-02](tasks/HC-09/HC-09-02.md) están completadas y aceptadas. HC-09-02 añadió enriquecimiento autenticado con wger y referencias externas en snapshots; verificaciones locales, integración en `trakia_test` y auditoría arquitectónica sin bloqueos. Se acepta una recomendación no bloqueante sobre separar la consulta contextual si crece; revisión legal de atribución pendiente por metadatos de fuente incompletos. La selección persistida por aparición queda para tareas posteriores.
 
 ## HC-08 — Flexibilidad de planificación semanal
 
