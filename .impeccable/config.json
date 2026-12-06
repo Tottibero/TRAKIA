@@ -8,6 +8,27 @@
         "value": "inter",
         "createdAt": "2026-11-19T08:52:14.575Z",
         "reason": "Codex scoped exception: the incumbent apps/web/src/style.css uses Inter and DESIGN.md documents preserving TRAKIA typography for continuity."
+      },
+      {
+        "rule": "repeated-container-text",
+        "value": "*",
+        "files": ["docs/design/hc-09-04-propuesta.html"],
+        "createdAt": "2026-11-26T17:51:16.959Z",
+        "reason": "Agent: escenarios mutuamente excluyentes; los paneles inactivos usan hidden y el texto repetido no se representa simultáneamente"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(48, 67, 71)",
+        "files": ["docs/design/hc-09-04-propuesta.html"],
+        "createdAt": "2026-11-26T17:51:43.269Z",
+        "reason": "Agent: DESIGN.md metric pills use an 18% semantic tint over the raised surface"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "72px",
+        "files": ["docs/design/hc-09-04-propuesta.html"],
+        "createdAt": "2026-11-26T17:51:43.442Z",
+        "reason": "Agent: preserves the existing workout timer scale, equivalent to the production text-7xl timer"
       }
     ]
   }

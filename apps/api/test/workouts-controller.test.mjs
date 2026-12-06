@@ -106,6 +106,45 @@ test('snapshot enrichment requires an authenticated user and a valid execution i
   assert.deepEqual(calls, [['owner', execution.id, 'back-squat']])
 })
 
+test('exercise selection endpoint validates input and uses the authenticated owner', async () => {
+  const calls = []
+  const controller = new WorkoutsController({
+    updateExerciseSelections: async (...args) => {
+      calls.push(args)
+      return {
+        executionId: execution.id,
+        blockKey: 'main',
+        exerciseSelections: [{ blockKey: 'main', plannedExerciseKey: 'squat', exerciseKey: 'back-squat' }],
+      }
+    },
+  })
+  const body = { blockKey: 'main', selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'back-squat' }] }
+  await assert.rejects(controller.updateExerciseSelections({}, { executionId: execution.id }, body), {
+    status: 401,
+  })
+  await assert.rejects(
+    controller.updateExerciseSelections({ authUserId: 'owner' }, { executionId: 'invalid' }, body),
+    { status: 400 },
+  )
+  await assert.rejects(
+    controller.updateExerciseSelections(
+      { authUserId: 'owner' },
+      { executionId: execution.id },
+      { ...body, extra: true },
+    ),
+    { status: 400 },
+  )
+  assert.deepEqual(
+    await controller.updateExerciseSelections({ authUserId: 'owner' }, { executionId: execution.id }, body),
+    {
+      executionId: execution.id,
+      blockKey: 'main',
+      exerciseSelections: [{ blockKey: 'main', plannedExerciseKey: 'squat', exerciseKey: 'back-squat' }],
+    },
+  )
+  assert.deepEqual(calls, [['owner', execution.id, body]])
+})
+
 test('workouts controller rejects malformed inputs and classifies predictable conflicts', async () => {
   const controller = new WorkoutsController({
     start: async () => {

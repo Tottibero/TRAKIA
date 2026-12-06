@@ -2,7 +2,8 @@
 import { metricPillColorClass } from '../../../shared/utils/metric-pill-presentation'
 import type { OnlineCircuitEntry } from '../online-circuit-flow'
 
-defineProps<{ entries: OnlineCircuitEntry[] }>()
+defineProps<{ entries: OnlineCircuitEntry[]; canChangeExercise?: boolean }>()
+const emit = defineEmits<{ changeExercise: [appearanceKey: string] }>()
 
 function targetDisplay(target: OnlineCircuitEntry['targets'][number]) {
   return target.metric === 'rpe'
@@ -32,6 +33,14 @@ function targetDisplay(target: OnlineCircuitEntry['targets'][number]) {
       <p v-if="entry.saved" class="mt-1 text-sm text-[var(--trakia-success)]" role="status">
         Resultado guardado
       </p>
+      <button
+        v-if="canChangeExercise && entry.appearance.alternatives?.length"
+        class="mt-1 min-h-10 px-1 text-sm font-medium text-[var(--trakia-text)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)]"
+        type="button"
+        @click="emit('changeExercise', entry.appearance.key)"
+      >
+        Cambiar ejercicio
+      </button>
     </article>
   </section>
 </template>

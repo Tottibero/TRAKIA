@@ -11,6 +11,7 @@ import type {
   WorkoutStatus,
   WorkoutCompletionType,
   WorkoutFeeling,
+  WorkoutExerciseSelection,
 } from '@trakia/contracts'
 
 @Entity({ name: 'workout_executions' })
@@ -43,6 +44,8 @@ export class WorkoutExecutionRecord {
   @Column({ type: 'jsonb', default: () => "'[]'::jsonb" }) pauses!: WorkoutPause[]
   @Column({ name: 'circuit_rounds', type: 'jsonb', default: () => "'[]'::jsonb" })
   circuitRounds!: WorkoutCircuitRound[]
+  @Column({ name: 'exercise_selections', type: 'jsonb', default: () => "'[]'::jsonb" })
+  exerciseSelections!: WorkoutExerciseSelection[]
   @Column({ type: 'jsonb', nullable: true }) amrap!: WorkoutAmrapState | null
   @Column({ name: 'close_operation', type: 'jsonb', nullable: true })
   closeOperation!: CloseExecutionOperation | null

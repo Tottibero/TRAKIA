@@ -32,6 +32,8 @@ import {
   WorkoutExecutionResultMetricsRequestSchema,
   WorkoutExecutionWorkTimerStartRequestSchema,
   WorkoutExecutionWorkTimerStartResponseSchema,
+  WorkoutExecutionExerciseSelectionsRequestSchema,
+  WorkoutExecutionExerciseSelectionsResponseSchema,
   WorkoutExecutionCircuitRoundPathParamsSchema,
   WorkoutExecutionCircuitRoundRequestSchema,
   WorkoutExecutionCircuitRoundResponseSchema,
@@ -172,6 +174,26 @@ export class WorkoutsController {
     try {
       return WorkoutExecutionResultResponseSchema.parse(
         await this.starts.recordResult(userId, path.data.executionId, input.data),
+      )
+    } catch (error) {
+      throw toHttpException(error)
+    }
+  }
+
+  @Put(':executionId/exercise-selections')
+  @HttpCode(200)
+  async updateExerciseSelections(
+    @Req() request: AuthenticatedWorkoutRequest,
+    @Param() params: unknown,
+    @Body() body: unknown,
+  ) {
+    const path = WorkoutExecutionResultPathParamsSchema.safeParse(params)
+    const input = WorkoutExecutionExerciseSelectionsRequestSchema.safeParse(body)
+    if (!path.success || !input.success) throw invalidRequest()
+    const userId = authenticatedUserId(request)
+    try {
+      return WorkoutExecutionExerciseSelectionsResponseSchema.parse(
+        await this.starts.updateExerciseSelections(userId, path.data.executionId, input.data),
       )
     } catch (error) {
       throw toHttpException(error)

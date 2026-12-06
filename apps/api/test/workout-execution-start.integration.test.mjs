@@ -17,6 +17,7 @@ import { AddWorkoutExecutionPauses1795651200000 } from '../dist/database/migrati
 import { AddWorkoutExecutionCircuitRounds1795737600000 } from '../dist/database/migrations/1795737600000-AddWorkoutExecutionCircuitRounds.js'
 import { AddWorkoutExecutionAmrap1795824000000 } from '../dist/database/migrations/1795824000000-AddWorkoutExecutionAmrap.js'
 import { AddWorkoutExecutionWorkStartedAt1795910400000 } from '../dist/database/migrations/1795910400000-AddWorkoutExecutionWorkStartedAt.js'
+import { AddWorkoutExecutionExerciseSelections1795996800000 } from '../dist/database/migrations/1795996800000-AddWorkoutExecutionExerciseSelections.js'
 import { CreateUsers1794441600000 } from '../dist/database/migrations/1794441600000-CreateUsers.js'
 import { ExerciseCatalogService } from '../dist/modules/exercises/exercise-catalog.service.js'
 import { Exercise } from '../dist/modules/exercises/exercise.entity.js'
@@ -86,6 +87,12 @@ test('account-owned online workout execution persists and recovers a strength se
       [legacyExecutionId],
     )
     assert.equal(legacyWorkStartedAt.toISOString(), legacyStartedAt.toISOString())
+    await new AddWorkoutExecutionExerciseSelections1795996800000().up(runner)
+    const [{ exercise_selections: legacySelections }] = await runner.query(
+      `SELECT exercise_selections FROM workout_executions WHERE id = $1`,
+      [legacyExecutionId],
+    )
+    assert.deepEqual(legacySelections, [])
 
     const [{ id: userId }] = await runner.query(
       `INSERT INTO users (email, password_hash) VALUES ($1, 'test-hash') RETURNING id`,
@@ -120,6 +127,12 @@ test('account-owned online workout execution persists and recovers a strength se
       category: 'strength',
       supportedMetrics: ['duration'],
     })
+    await exercises.createFromDefinition({
+      key: 'incline-press',
+      name: 'Press inclinado',
+      category: 'strength',
+      supportedMetrics: ['reps', 'weight', 'rpe'],
+    })
     const plans = new TrainingPlanService(dataSource, exercises)
     const today = getMadridCivilDate(new Date())
     const tomorrowDate = new Date(`${today}T00:00:00.000Z`)
@@ -138,7 +151,14 @@ test('account-owned online workout execution persists and recovers a strength se
             type: 'sets',
             key: 'bench',
             restBetweenSetsSeconds: 60,
-            exercises: [{ key: 'bench-press', exerciseKey: 'bench-press', sets: 3 }],
+            exercises: [
+              {
+                key: 'bench-press',
+                exerciseKey: 'bench-press',
+                sets: 3,
+                alternatives: [{ key: 'incline', exerciseKey: 'incline-press' }],
+              },
+            ],
           },
         ],
       })),
@@ -178,6 +198,17 @@ test('account-owned online workout execution persists and recovers a strength se
     const storedStart = await repository.findOneByOrFail({ id: started.execution.id })
     assert.equal(storedStart.deviceId, null)
     assert.deepEqual(storedStart.snapshot, started.execution.snapshot)
+    const confirmedSelection = await service.updateExerciseSelections(userId, started.execution.id, {
+      blockKey: 'bench',
+      selections: [{ plannedExerciseKey: 'bench-press', exerciseKey: 'bench-press' }],
+    })
+    assert.deepEqual(confirmedSelection.exerciseSelections, [
+      { blockKey: 'bench', plannedExerciseKey: 'bench-press', exerciseKey: 'bench-press' },
+    ])
+    assert.deepEqual(
+      (await repository.findOneByOrFail({ id: started.execution.id })).exerciseSelections,
+      confirmedSelection.exerciseSelections,
+    )
     assert.deepEqual(storedStart.snapshot.exercises[0].externalReferences, [
       { provider: 'wger', externalId: 73 },
       { provider: 'youtube', videoUrl: 'https://youtu.be/abcdefghijk' },
@@ -277,6 +308,7 @@ test('account-owned online workout execution persists and recovers a strength se
     const recovered = await service.findOpen(userId)
     assert.equal(recovered.state, 'open')
     assert.deepEqual(recovered.execution.execution.results, [resultConfirmation.result])
+    assert.deepEqual(recovered.execution.execution.exerciseSelections, confirmedSelection.exerciseSelections)
     assert.equal((await service.findOpen(otherUserId)).state, 'none')
     await assert.rejects(
       service.recordResult(otherUserId, started.execution.id, { result: { ...result, id: randomUUID() } }),

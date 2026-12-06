@@ -60,6 +60,7 @@ export const WorkoutExecutionWorkTimerStartResponseSchema = z
         resultId: z.uuid(),
         blockKey: StableKeySchema,
         plannedExerciseKey: StableKeySchema,
+        actualExerciseKey: StableKeySchema.optional(),
         unit: PlannedStrengthUnitSchema,
         startedAt: z.iso.datetime({ offset: true }),
       })

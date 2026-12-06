@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -11,15 +11,23 @@ import {
   recordWorkoutExecutionResult,
   resumeWorkoutExecution,
   startWorkoutExecutionCircuitRound,
+  updateWorkoutExecutionExerciseSelections,
 } from '../api/execution'
 import { invalidateTrainingPlanExecutionQueries } from '../execution-query-invalidation.js'
 import CircuitDurationTimer from '../components/CircuitDurationTimer.vue'
 import OnlineCircuitExerciseList from '../components/OnlineCircuitExerciseList.vue'
 import OnlineCircuitResultsForm from '../components/OnlineCircuitResultsForm.vue'
+import WorkoutExerciseSelectionPanel from '../components/WorkoutExerciseSelectionPanel.vue'
 import WorkoutExecutionSummary from '../components/WorkoutExecutionSummary.vue'
 import { createOnlineCircuitFlow } from '../online-circuit-flow'
 import { onlineCircuitModalityLabel, shouldShowOnlineCircuitResults } from '../online-circuit-presentation'
 import { circuitDurationExercises } from '../circuit-duration-timer'
+import {
+  blockDisplayName,
+  blockHasAlternatives,
+  blockSelectionConfirmed,
+  plannedSelectionGroups,
+} from '../exercise-selection'
 import {
   firstIncompleteOnlineExecutionBlock,
   onlineExecutionBlockLocation,
@@ -52,6 +60,66 @@ const nextBlock = computed(() => {
   const next = firstIncompleteOnlineExecutionBlock(execution)
   return next?.key !== props.blockKey ? next : null
 })
+const showExerciseSelector = ref(false)
+const changeAppearanceKey = ref<string | null>(null)
+const isSavingSelection = ref(false)
+const selectionError = ref(false)
+const selectionGroupsAll = computed(() => {
+  const execution = flow.execution.value
+  const block = flow.currentBlock.value
+  return execution && block ? plannedSelectionGroups(execution, block.key, flow.nextRoundIndex.value) : []
+})
+const selectionGroups = computed(() =>
+  changeAppearanceKey.value
+    ? selectionGroupsAll.value.filter(
+        ({ plannedExerciseKey }) => plannedExerciseKey === changeAppearanceKey.value,
+      )
+    : selectionGroupsAll.value,
+)
+const needsInitialSelection = computed(() => {
+  const execution = flow.execution.value
+  const block = flow.currentBlock.value
+  if (
+    !execution ||
+    !block ||
+    flow.activeTimer.value ||
+    execution.results.some((result) => result.blockKey === block.key)
+  )
+    return false
+  return blockHasAlternatives(execution, block.key) && !blockSelectionConfirmed(execution, block.key)
+})
+const canChangeExercise = flow.canChangeExercise
+
+function requestExerciseChange(appearanceKey: string) {
+  changeAppearanceKey.value = appearanceKey
+  showExerciseSelector.value = true
+  selectionError.value = false
+}
+
+async function confirmExerciseSelection(
+  selections: Array<{ plannedExerciseKey: string; exerciseKey: string }>,
+) {
+  const execution = flow.execution.value
+  const block = flow.currentBlock.value
+  if (!execution || !block || isSavingSelection.value) return
+  isSavingSelection.value = true
+  selectionError.value = false
+  try {
+    const response = await updateWorkoutExecutionExerciseSelections(props.executionId, {
+      blockKey: block.key,
+      selections,
+    })
+    if (response.executionId !== execution.id || response.blockKey !== block.key)
+      throw new Error('Selection confirmation mismatch')
+    flow.execution.value = { ...execution, exerciseSelections: response.exerciseSelections }
+    showExerciseSelector.value = false
+    changeAppearanceKey.value = null
+  } catch {
+    selectionError.value = true
+  } finally {
+    isSavingSelection.value = false
+  }
+}
 
 async function continueToNextBlock() {
   const execution = flow.execution.value
@@ -73,7 +141,7 @@ const resultStage = computed(() => {
     blockKey,
     roundIndex: flow.roundIndex.value,
     isWorking: flow.isWorking.value,
-    hasUnsavedResults: flow.entries.value.some(({ saved }) => !saved),
+    hasUnsavedResults: flow.hasUnsavedResults.value,
     completedRounds: flow.completedRounds.value,
   })
 })
@@ -101,8 +169,19 @@ onBeforeUnmount(() => {
         role="status"
         aria-live="polite"
       >
-        Recuperando entrenamiento…
+        Cargando…
       </p>
+
+      <WorkoutExerciseSelectionPanel
+        v-else-if="needsInitialSelection || showExerciseSelector"
+        :execution-id="props.executionId"
+        :block-name="blockDisplayName(flow.currentBlock.value!.key, 'circuit')"
+        :groups="selectionGroups"
+        :saving="isSavingSelection"
+        :error="selectionError"
+        error-message="No se pudo guardar la selección. Reintentar"
+        @confirm="confirmExerciseSelection"
+      />
 
       <section
         v-else-if="flow.execution.value && flow.currentBlock.value && !flow.isClosed.value"
@@ -120,7 +199,12 @@ onBeforeUnmount(() => {
           </template>
         </header>
 
-        <OnlineCircuitExerciseList v-if="!resultStage" :entries="flow.entries.value" />
+        <OnlineCircuitExerciseList
+          v-if="!resultStage"
+          :entries="flow.entries.value"
+          :can-change-exercise="canChangeExercise"
+          @change-exercise="requestExerciseChange"
+        />
 
         <section
           v-if="flow.isWorking.value || flow.isResting.value"

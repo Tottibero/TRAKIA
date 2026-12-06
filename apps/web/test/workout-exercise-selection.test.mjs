@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  blockDisplayName,
+  blockHasAlternatives,
+  blockSelectionConfirmed,
+  plannedSelectionGroups,
+  selectedExerciseKey,
+} from '../src/features/workout-execution/exercise-selection.ts'
+
+const execution = {
+  id: 'ca4e2374-2ec9-4c0d-bc57-9ba4a6b53291',
+  planKey: 'plan',
+  sessionKey: 'session',
+  snapshot: {
+    session: {
+      type: 'session',
+      key: 'session',
+      date: '2026-11-26',
+      blocks: [
+        {
+          type: 'sets',
+          key: 'main-lifts',
+          restBetweenSetsSeconds: 90,
+          exercises: [
+            {
+              key: 'squat',
+              exerciseKey: 'back-squat',
+              sets: 3,
+              targets: { reps: 8, weight: 70 },
+              alternatives: [
+                { key: 'goblet', exerciseKey: 'goblet-squat', targetOverrides: { weight: 20 } },
+                { key: 'front', exerciseKey: 'front-squat', targetOverrides: { weight: 55 } },
+                { key: 'machine', exerciseKey: 'machine-squat', targetOverrides: { weight: null } },
+              ],
+              overridesBySet: [{ index: 2, targetOverrides: { reps: 6 } }],
+            },
+          ],
+        },
+        {
+          type: 'circuit',
+          key: 'superset',
+          mode: 'rounds',
+          rounds: 2,
+          exercises: [
+            {
+              key: 'press',
+              exerciseKey: 'bench-press',
+              targets: { reps: 8 },
+              alternatives: [{ key: 'incline', exerciseKey: 'incline-press', targetOverrides: { reps: 10 } }],
+              overridesByRound: [{ index: 2, targetOverrides: { reps: 6 } }],
+            },
+            { key: 'row', exerciseKey: 'cable-row', targets: { reps: 10 } },
+          ],
+        },
+      ],
+    },
+    exercises: [
+      ...['back-squat', 'goblet-squat', 'front-squat', 'machine-squat'].map((key) => ({
+        key,
+        name: key,
+        category: 'strength',
+        supportedMetrics: ['reps', 'weight'],
+        externalReferences: [],
+      })),
+      ...['bench-press', 'incline-press', 'cable-row'].map((key) => ({
+        key,
+        name: key,
+        category: 'strength',
+        supportedMetrics: ['reps', 'weight'],
+        externalReferences: [],
+      })),
+    ],
+  },
+  status: 'in_progress',
+  startedAt: '2026-11-26T09:00:00Z',
+  pauses: [],
+  results: [],
+  corrections: [],
+}
+
+test('no alternatives keeps the existing direct route without creating a selection screen', () => {
+  const mainOnly = structuredClone(execution)
+  mainOnly.snapshot.session.blocks[0].exercises[0].alternatives = []
+  assert.equal(blockHasAlternatives(mainOnly, 'main-lifts'), false)
+  assert.deepEqual(plannedSelectionGroups(mainOnly, 'main-lifts'), [
+    {
+      plannedExerciseKey: 'squat',
+      title: 'back-squat',
+      selectedExerciseKey: 'back-squat',
+      options: [
+        {
+          exerciseKey: 'back-squat',
+          name: 'back-squat',
+          category: 'strength',
+          externalReferences: [],
+          targets: ['8 reps', '70 kg'],
+          primary: true,
+        },
+      ],
+    },
+  ])
+})
+
+test('selection groups expose the principal and all three planned alternatives with resolved targets', () => {
+  const groups = plannedSelectionGroups(execution, 'main-lifts', 2)
+  assert.equal(groups[0].options.length, 4)
+  assert.equal(groups[0].selectedExerciseKey, 'back-squat')
+  assert.deepEqual(
+    groups[0].options.map(({ targets }) => targets),
+    [['6 reps', '70 kg'], ['6 reps', '20 kg'], ['6 reps', '55 kg'], ['6 reps']],
+  )
+  assert.equal(blockHasAlternatives(execution, 'main-lifts'), true)
+})
+
+test('server-confirmed choices restore directly and circuit targets follow the selected appearance and round', () => {
+  const recovered = {
+    ...execution,
+    exerciseSelections: [
+      { blockKey: 'main-lifts', plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+      { blockKey: 'superset', plannedExerciseKey: 'press', exerciseKey: 'incline-press' },
+      { blockKey: 'superset', plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+    ],
+  }
+  assert.equal(blockSelectionConfirmed(recovered, 'main-lifts'), true)
+  assert.equal(
+    selectedExerciseKey(recovered, 'main-lifts', { key: 'squat', exerciseKey: 'back-squat' }),
+    'goblet-squat',
+  )
+  const group = plannedSelectionGroups(recovered, 'superset', 2)[0]
+  assert.equal(group.selectedExerciseKey, 'incline-press')
+  assert.deepEqual(group.options[1].targets, ['6 reps'])
+  assert.equal(blockDisplayName('main-lifts', 'sets'), 'Main Lifts')
+  assert.equal(blockDisplayName('superset', 'circuit'), 'Superserie')
+})

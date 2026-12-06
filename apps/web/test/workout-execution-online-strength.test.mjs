@@ -158,6 +158,64 @@ test('execution changes invalidate calendar and detail data through the planning
   assert.deepEqual(invalidations, [{ queryKey: ['training-plans'] }])
 })
 
+test('a confirmed selection refreshes the current strength unit targets, metrics and recorded exercise', async () => {
+  const planned = execution()
+  const appearance = planned.snapshot.session.blocks[0].exercises[0]
+  appearance.targets = { reps: 8, weight: 60 }
+  appearance.alternatives = [
+    {
+      key: 'incline',
+      exerciseKey: 'incline-press',
+      targetOverrides: { reps: 10, weight: null, duration: 30 },
+    },
+  ]
+  planned.snapshot.exercises.push({
+    key: 'incline-press',
+    name: 'Press inclinado',
+    category: 'strength',
+    supportedMetrics: ['reps', 'duration'],
+  })
+  const activeTimer = { ...workTimer(), actualExerciseKey: 'incline-press' }
+  const savedResults = []
+  const flow = createOnlineStrengthFlow(
+    executionId,
+    dependencies({
+      getOpen: async () => openResponse(planned),
+      startWorkTimer: async (_id, input) => ({
+        activeTimer: { ...activeTimer, resultId: input.resultId },
+        workStartedAt: startedAt,
+        replayed: false,
+      }),
+      recordResult: async (_id, input) => {
+        savedResults.push(input.result)
+        return { result: makeResult(input), activeTimer: null, replayed: false }
+      },
+    }),
+    undefined,
+    'bench-block',
+  )
+  flow.setOnline(true)
+  await flow.recover()
+  flow.applyExerciseSelections([
+    { blockKey: 'bench-block', plannedExerciseKey: 'bench-press', exerciseKey: 'incline-press' },
+  ])
+  assert.equal(flow.plannedUnit.value.exercise.key, 'incline-press')
+  assert.deepEqual(
+    flow.metricFields.value.map(({ metric }) => metric),
+    ['reps', 'duration'],
+  )
+  assert.deepEqual(
+    flow.plannedTargets.value.map(({ metric, value }) => [metric, value]),
+    [
+      ['reps', 10],
+      ['duration', 30],
+    ],
+  )
+  assert.equal(await flow.start(), true)
+  assert.equal(await flow.finish(), true)
+  assert.equal(savedResults[0].actualExerciseKey, 'incline-press')
+})
+
 test('the online route presents only the stopwatch and metrics flow without local persistence', () => {
   const view = readFileSync(
     new URL('../src/features/workout-execution/views/OnlineStrengthExecutionView.vue', import.meta.url),
@@ -230,10 +288,7 @@ test('the online route presents only the stopwatch and metrics flow without loca
   assert.match(flow, /Finalizar entrenamiento/)
   assert.match(view, /WorkoutExecutionSummary/)
   assert.match(view, /flow\.isClosed\.value && flow\.execution\.value/)
-  assert.doesNotMatch(
-    view,
-    /indexedDB|execution-store|retrySynchronization|ConfirmWorkoutFinishDialog|block\.key/,
-  )
+  assert.doesNotMatch(view, /indexedDB|execution-store|retrySynchronization|ConfirmWorkoutFinishDialog/)
 })
 
 test('the first exercise starts with no active timer and omits objectives that are not planned', async () => {

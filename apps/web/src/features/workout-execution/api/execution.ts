@@ -21,6 +21,8 @@ import {
   WorkoutSyncResponseSchema,
   WorkoutExecutionCloseRequestSchema,
   WorkoutExecutionCloseResponseSchema,
+  WorkoutExecutionExerciseSelectionsRequestSchema,
+  WorkoutExecutionExerciseSelectionsResponseSchema,
   type WorkoutExecutionOpenResponse,
   type WorkoutExecutionStartRequest,
   type WorkoutExecutionStartResponse,
@@ -36,6 +38,7 @@ import {
   type WorkoutExecutionCircuitRoundRequest,
   type WorkoutExecutionAmrapRequest,
   type WorkoutExecutionIntervalRequest,
+  type WorkoutExecutionExerciseSelectionsRequest,
 } from '@trakia/contracts'
 import { apiRequest } from '@/shared/api/http'
 
@@ -67,6 +70,18 @@ export async function getWorkoutExecutionStartByRequest(
     `/workouts/executions/requests/${encodeURIComponent(requestId)}${query}`,
   )
   return WorkoutExecutionStartResponseSchema.parse(response)
+}
+
+export async function updateWorkoutExecutionExerciseSelections(
+  executionId: string,
+  input: WorkoutExecutionExerciseSelectionsRequest,
+) {
+  const request = WorkoutExecutionExerciseSelectionsRequestSchema.parse(input)
+  const response = await apiRequest<unknown>(
+    `/workouts/executions/${encodeURIComponent(executionId)}/exercise-selections`,
+    { method: 'PUT', body: JSON.stringify(request) },
+  )
+  return WorkoutExecutionExerciseSelectionsResponseSchema.parse(response)
 }
 
 export async function recordWorkoutExecutionResult(

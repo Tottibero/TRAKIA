@@ -13,6 +13,7 @@ import {
   type WorkoutExecutionCircuitRoundResponse,
   type WorkoutExecutionPauseResponse,
 } from '@trakia/contracts'
+import { selectedExerciseKey } from './exercise-selection.ts'
 
 const METRICS: Array<{ metric: ExerciseMetric; field: keyof ActualMetrics; label: string; unit: string }> = [
   { metric: 'reps', field: 'reps', label: 'Repeticiones', unit: 'reps' },
@@ -157,15 +158,41 @@ export function createOnlineCircuitFlow(
   const timerDisplay = computed(() =>
     formatElapsed(isResting.value ? restRemainingSeconds.value : elapsedSeconds.value),
   )
+  const canChangeExercise = computed(() => {
+    const block = currentBlock.value
+    const exec = execution.value
+    const timer = activeTimer.value
+    if (
+      !block ||
+      !exec ||
+      isPaused.value ||
+      !block.exercises.some(({ alternatives }) => alternatives?.length)
+    )
+      return false
+    if (timer?.kind === 'circuitRound') return false
+    const completedRoundIndex = timer?.kind === 'circuitRest' ? timer.roundIndex : roundIndex.value - 1
+    return completedRoundIndex > 0 && circuitRoundHasSavedMetrics(exec, block, completedRoundIndex)
+  })
   const entries = computed(() => {
     const block = currentBlock.value
     const exec = execution.value
     if (!block || !exec || block.type !== 'circuit') return []
+    const finishedRound = activeTimer.value?.kind === 'circuitRest' ? activeTimer.value.roundIndex : undefined
+    const presentationRoundIndex =
+      finishedRound !== undefined &&
+      finishedRound < block.rounds &&
+      circuitRoundHasSavedMetrics(exec, block, finishedRound)
+        ? finishedRound + 1
+        : roundIndex.value
     return block.exercises.map((appearance) => {
-      const exercise = exec.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)!
-      const override = appearance.overridesByRound?.find(({ index }) => index === roundIndex.value)
+      const actualExerciseKey = selectedExerciseKey(exec, block.key, appearance)
+      const exercise = exec.snapshot.exercises.find(({ key }) => key === actualExerciseKey)!
+      const alternative = appearance.alternatives?.find(
+        ({ exerciseKey }) => exerciseKey === actualExerciseKey,
+      )
+      const override = appearance.overridesByRound?.find(({ index }) => index === presentationRoundIndex)
       const targets = resolveExerciseTargets(appearance, exercise.supportedMetrics, {
-        ...(override ? { targetOverrides: override.targetOverrides } : {}),
+        targetOverrides: { ...(alternative?.targetOverrides ?? {}), ...(override?.targetOverrides ?? {}) },
       })
       const saved = exec.results.find(
         (result) =>
@@ -173,7 +200,7 @@ export function createOnlineCircuitFlow(
           result.blockKey === block.key &&
           result.plannedExerciseKey === appearance.key &&
           result.round.kind === 'planned' &&
-          result.round.roundIndex === roundIndex.value,
+          result.round.roundIndex === presentationRoundIndex,
       )
       return {
         appearance,
@@ -186,8 +213,25 @@ export function createOnlineCircuitFlow(
       }
     })
   })
+  const completedRoundAwaitingNext = computed(() => {
+    const timer = activeTimer.value
+    const block = currentBlock.value
+    const exec = execution.value
+    return Boolean(
+      timer?.kind === 'circuitRest' &&
+      block &&
+      exec &&
+      timer.roundIndex < block.rounds &&
+      circuitRoundHasSavedMetrics(exec, block, timer.roundIndex),
+    )
+  })
   const hasSavedAllResults = computed(
-    () => entries.value.length > 0 && entries.value.every(({ saved }) => Boolean(saved)),
+    () =>
+      completedRoundAwaitingNext.value ||
+      (entries.value.length > 0 && entries.value.every(({ saved }) => Boolean(saved))),
+  )
+  const hasUnsavedResults = computed(
+    () => !completedRoundAwaitingNext.value && entries.value.some(({ saved }) => !saved),
   )
   const nextRoundAvailable = computed(() =>
     Boolean(currentBlock.value && roundIndex.value <= currentBlock.value.rounds),
@@ -243,6 +287,15 @@ export function createOnlineCircuitFlow(
         (round) => round.blockKey === blockKey && round.roundIndex === roundIndex.value,
       )
       if (!blockKey || !roundFinished || isWorking.value) return
+      const block = currentBlock.value
+      const timer = activeTimer.value
+      if (
+        block &&
+        timer?.kind === 'circuitRest' &&
+        timer.roundIndex < block.rounds &&
+        circuitRoundHasSavedMetrics(execution.value!, block, timer.roundIndex)
+      )
+        return
 
       for (const entry of entries.value) {
         if (entry.saved) continue
@@ -398,7 +451,7 @@ export function createOnlineCircuitFlow(
           id: (dependencies.createResultId ?? (() => crypto.randomUUID()))(),
           blockKey: currentBlock.value!.key,
           plannedExerciseKey: entry.appearance.key,
-          actualExerciseKey: entry.appearance.exerciseKey,
+          actualExerciseKey: entry.exercise.key,
           round: { kind: 'planned' as const, roundIndex: roundIndex.value },
           status: 'performed' as const,
           actualMetrics,
@@ -472,6 +525,8 @@ export function createOnlineCircuitFlow(
     entries,
     nextRoundIndex,
     hasSavedAllResults,
+    hasUnsavedResults,
+    canChangeExercise,
     canStart,
     canOfferStart,
     canFinish,
@@ -489,6 +544,25 @@ export function createOnlineCircuitFlow(
     tick,
     setOnline,
   }
+}
+
+function circuitRoundHasSavedMetrics(
+  execution: WorkoutExecution,
+  block: FixedRoundsCircuitBlock,
+  roundIndex: number,
+) {
+  return block.exercises.every((appearance) =>
+    execution.results.some(
+      (result) =>
+        result.type === 'circuit' &&
+        result.blockKey === block.key &&
+        result.plannedExerciseKey === appearance.key &&
+        result.round.kind === 'planned' &&
+        result.round.roundIndex === roundIndex &&
+        result.status === 'performed' &&
+        Boolean(result.actualMetrics),
+    ),
+  )
 }
 
 function elapsedWithPauses(

@@ -23,6 +23,7 @@ import {
   sameSetIdentity,
   type PlannedSetUnit,
 } from './series-planning.ts'
+import { selectedExerciseKey } from './exercise-selection.ts'
 
 const METRIC_FIELDS: Array<{
   metric: ExerciseMetric
@@ -241,6 +242,13 @@ export function createOnlineStrengthFlow(
     else if (errorMessage.value?.startsWith('Sin conexión.')) errorMessage.value = null
   }
 
+  function applyExerciseSelections(exerciseSelections: WorkoutExecution['exerciseSelections']) {
+    if (!execution.value) return
+    const previousUnit = currentUnit.value
+    execution.value = { ...execution.value, exerciseSelections: exerciseSelections ?? [] }
+    if (previousUnit) currentUnit.value = findUnit(strengthUnits.value, previousUnit) ?? previousUnit
+  }
+
   async function pause() {
     if (!execution.value || isPaused.value || isClosed.value || !isOnline.value || isPausing.value)
       return false
@@ -400,7 +408,7 @@ export function createOnlineStrengthFlow(
       id: timer.resultId,
       blockKey: unit.blockKey,
       plannedExerciseKey: unit.appearance.key,
-      actualExerciseKey: unit.exercise.key,
+      actualExerciseKey: timer.actualExerciseKey ?? unit.exercise.key,
       unit: unit.unit,
       status: 'performed',
     }
@@ -550,6 +558,7 @@ export function createOnlineStrengthFlow(
 
   return {
     activeTimer,
+    applyExerciseSelections,
     canContinue,
     canFinish,
     canSave,
@@ -595,9 +604,10 @@ export function createOnlineStrengthFlow(
 
 function resolvePlannedTargets(unit: OnlineStrengthUnit): OnlineStrengthTarget[] {
   const setOverride = unit.appearance.overridesBySet?.find(({ index }) => index === unit.setIndex)
+  const selected = unit.appearance.alternatives?.find(({ exerciseKey }) => exerciseKey === unit.exercise.key)
   try {
     const resolved = resolveExerciseTargets(unit.appearance, unit.exercise.supportedMetrics, {
-      ...(setOverride ? { targetOverrides: setOverride.targetOverrides } : {}),
+      targetOverrides: { ...(selected?.targetOverrides ?? {}), ...(setOverride?.targetOverrides ?? {}) },
     })
     return METRIC_FIELDS.flatMap((definition) => {
       const value = resolved[definition.metric]
@@ -619,7 +629,8 @@ function collectOnlineStrengthUnits(execution: WorkoutExecution, blockKey?: stri
     const block = execution.snapshot.session.blocks.find(
       (candidate) => candidate.type === 'sets' && candidate.key === unit.blockKey,
     )
-    const exercise = execution.snapshot.exercises.find(({ key }) => key === unit.appearance.exerciseKey)
+    const selectedKey = selectedExerciseKey(execution, unit.blockKey, unit.appearance)
+    const exercise = execution.snapshot.exercises.find(({ key }) => key === selectedKey)
     if (!block || block.type !== 'sets' || !exercise) return []
     return [{ ...unit, setIndex: unit.unit.setIndex, block, exercise }]
   })

@@ -12,6 +12,11 @@ import {
 import { validateReferencesAndTargets } from '../training-plans/validate-exercise-compatibility.js'
 import { WorkoutCorrectionSchema, type WorkoutCorrectionChange } from './workout-corrections.js'
 import { WorkoutResultSchema, type ActualMetrics, type WorkoutResult } from './workout-results.js'
+import {
+  WorkoutCircuitRoundExerciseSelectionSchema,
+  WorkoutExerciseSelectionSchema,
+  type WorkoutCircuitRoundExerciseSelection,
+} from './workout-execution-exercise-selections.js'
 
 const StableKeySchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
 const ResultTimestampSchema = z.iso.datetime({ offset: true })
@@ -94,6 +99,7 @@ export const WorkoutCircuitRoundSchema = z
     startedAt: ResultTimestampSchema,
     finishedAt: ResultTimestampSchema,
     activeSeconds: z.number().finite().positive(),
+    exerciseSelections: z.array(WorkoutCircuitRoundExerciseSelectionSchema).optional(),
   })
   .strict()
   .superRefine((round, context) => {
@@ -175,6 +181,7 @@ const WorkoutExecutionTimerFields = {
   blockKey: StableKeySchema,
   plannedExerciseKey: StableKeySchema,
   unit: z.object({ kind: z.literal('planned'), setIndex: z.number().int().positive() }).strict(),
+  actualExerciseKey: StableKeySchema.optional(),
   startedAt: ResultTimestampSchema,
 }
 
@@ -187,6 +194,7 @@ export const WorkoutExecutionActiveTimerSchema = z.discriminatedUnion('kind', [
       blockKey: StableKeySchema,
       roundIndex: z.number().int().positive(),
       startedAt: ResultTimestampSchema,
+      exerciseSelections: z.array(WorkoutCircuitRoundExerciseSelectionSchema).optional(),
     })
     .strict(),
   z
@@ -233,6 +241,7 @@ const WorkoutExecutionFields = {
   closureReason: ClosureReasonSchema.optional(),
   pauses: z.array(WorkoutPauseSchema),
   circuitRounds: z.array(WorkoutCircuitRoundSchema).optional(),
+  exerciseSelections: z.array(WorkoutExerciseSelectionSchema).optional(),
   amrap: WorkoutAmrapStateSchema.optional(),
   activeTimer: WorkoutExecutionActiveTimerSchema.optional(),
   results: z.array(WorkoutResultSchema),
@@ -566,6 +575,7 @@ export const WorkoutExecutionSchema = z
     ) {
       addIssue(context, ['results'], 'AMRAP results require a confirmed AMRAP state')
     }
+    validateExerciseSelections(execution, context)
     validateCorrections(execution, context)
   })
 export type WorkoutExecution = z.infer<typeof WorkoutExecutionSchema>
@@ -575,6 +585,145 @@ function allowedExerciseKeys(exercise: PlannedExercise): string[] {
     exercise.exerciseKey,
     ...(exercise.alternatives ?? []).map((alternative) => alternative.exerciseKey),
   ]
+}
+
+function plannedExercisesForBlock(block: PlannedBlock): PlannedExercise[] {
+  return block.type === 'intervals'
+    ? block.phases.flatMap((phase) => (phase.exercise ? [phase.exercise] : []))
+    : block.exercises
+}
+
+function validateExerciseSelections(
+  execution: z.infer<z.ZodObject<typeof WorkoutExecutionFields>>,
+  context: z.RefinementCtx,
+): void {
+  const blocks = new Map(execution.snapshot.session.blocks.map((block) => [block.key, block]))
+  const catalog = new Map(execution.snapshot.exercises.map((exercise) => [exercise.key, exercise]))
+  const identities = new Set<string>()
+  execution.exerciseSelections?.forEach((selection, index) => {
+    const path: (string | number)[] = ['exerciseSelections', index]
+    const identity = `${selection.blockKey}:${selection.plannedExerciseKey}`
+    if (identities.has(identity)) addIssue(context, path, 'Exercise selections must be unique per appearance')
+    identities.add(identity)
+    const block = blocks.get(selection.blockKey)
+    const appearance = block
+      ? plannedExercisesForBlock(block).find(({ key }) => key === selection.plannedExerciseKey)
+      : undefined
+    if (!appearance) {
+      addIssue(
+        context,
+        [...path, 'plannedExerciseKey'],
+        'Selection must reference an appearance in its block',
+      )
+    } else if (!allowedExerciseKeys(appearance).includes(selection.exerciseKey)) {
+      addIssue(
+        context,
+        [...path, 'exerciseKey'],
+        'Selection must use the principal exercise or an allowed alternative',
+      )
+    }
+    if (!catalog.has(selection.exerciseKey)) {
+      addIssue(context, [...path, 'exerciseKey'], 'Selected exercise must exist in the execution snapshot')
+    }
+  })
+
+  const validateRoundSelections = (
+    selections: WorkoutCircuitRoundExerciseSelection[],
+    blockKey: string,
+    path: (string | number)[],
+  ) => {
+    const block = blocks.get(blockKey)
+    if (block?.type !== 'circuit' || block.mode !== 'rounds') {
+      addIssue(context, path, 'Round exercise selections require a fixed-round circuit block')
+      return
+    }
+    const seen = new Set<string>()
+    selections.forEach((selection, index) => {
+      if (seen.has(selection.plannedExerciseKey))
+        addIssue(
+          context,
+          [...path, index, 'plannedExerciseKey'],
+          'Round selections must be unique per appearance',
+        )
+      seen.add(selection.plannedExerciseKey)
+      const appearance = block.exercises.find(({ key }) => key === selection.plannedExerciseKey)
+      if (!appearance) {
+        addIssue(
+          context,
+          [...path, index, 'plannedExerciseKey'],
+          'Round selection is absent from the fixed block',
+        )
+      } else if (!allowedExerciseKeys(appearance).includes(selection.exerciseKey)) {
+        addIssue(
+          context,
+          [...path, index, 'exerciseKey'],
+          'Round exercise must be principal or an allowed alternative',
+        )
+      }
+      if (!catalog.has(selection.exerciseKey))
+        addIssue(context, [...path, index, 'exerciseKey'], 'Round exercise must exist in the snapshot')
+    })
+    if (selections.length !== block.exercises.length)
+      addIssue(context, path, 'A fixed round must capture an exercise for every planned appearance')
+  }
+
+  execution.circuitRounds?.forEach((round, index) => {
+    if (round.exerciseSelections)
+      validateRoundSelections(round.exerciseSelections, round.blockKey, [
+        'circuitRounds',
+        index,
+        'exerciseSelections',
+      ])
+  })
+  const timer = execution.activeTimer
+  if (timer?.kind === 'circuitRound' && timer.exerciseSelections)
+    validateRoundSelections(timer.exerciseSelections, timer.blockKey, ['activeTimer', 'exerciseSelections'])
+  if (timer?.kind === 'work' || timer?.kind === 'rest') {
+    if (timer.actualExerciseKey) {
+      const block = blocks.get(timer.blockKey)
+      const appearance =
+        block && plannedExercisesForBlock(block).find(({ key }) => key === timer.plannedExerciseKey)
+      if (!appearance || !allowedExerciseKeys(appearance).includes(timer.actualExerciseKey))
+        addIssue(
+          context,
+          ['activeTimer', 'actualExerciseKey'],
+          'Timer exercise must be planned or an allowed alternative',
+        )
+      if (!catalog.has(timer.actualExerciseKey))
+        addIssue(context, ['activeTimer', 'actualExerciseKey'], 'Timer exercise must exist in the snapshot')
+      if (
+        timer.kind === 'work' &&
+        execution.exerciseSelections?.some(
+          (selection) =>
+            selection.blockKey === timer.blockKey &&
+            selection.plannedExerciseKey === timer.plannedExerciseKey &&
+            selection.exerciseKey !== timer.actualExerciseKey,
+        )
+      )
+        addIssue(
+          context,
+          ['activeTimer', 'actualExerciseKey'],
+          'Active work must retain its captured selection',
+        )
+    }
+    if (
+      timer.kind === 'rest' &&
+      timer.actualExerciseKey !== undefined &&
+      !execution.results.some(
+        (result) =>
+          result.type === 'sets' &&
+          result.id === timer.resultId &&
+          result.blockKey === timer.blockKey &&
+          result.plannedExerciseKey === timer.plannedExerciseKey &&
+          result.actualExerciseKey === timer.actualExerciseKey,
+      )
+    )
+      addIssue(
+        context,
+        ['activeTimer', 'actualExerciseKey'],
+        'Rest must retain its completed exercise identity',
+      )
+  }
 }
 
 function metricsFromActual(actual: ActualMetrics | undefined): Array<keyof ActualMetrics> {
@@ -673,6 +822,21 @@ function validateResults(
       if (planned) {
         const kind = result.round.kind
         unitIdentity = `${result.blockKey}:${result.plannedExerciseKey}:round:${result.round.roundIndex}`
+        if (result.status === 'performed' && kind === 'planned' && block.mode === 'rounds') {
+          const roundSelections = execution.circuitRounds?.find(
+            (round) => round.blockKey === result.blockKey && round.roundIndex === result.round.roundIndex,
+          )?.exerciseSelections
+          const captured = roundSelections?.find(
+            ({ plannedExerciseKey }) => plannedExerciseKey === result.plannedExerciseKey,
+          )
+          if (captured && captured.exerciseKey !== result.actualExerciseKey) {
+            addIssue(
+              context,
+              [...path, 'actualExerciseKey'],
+              'Result exercise must match the exercise captured when its round started',
+            )
+          }
+        }
         if (kind === 'additional') {
           const extraIdentity = `${result.blockKey}:additional-round:${result.round.key}`
           const indexIdentity = `${result.blockKey}:${result.round.roundIndex}`

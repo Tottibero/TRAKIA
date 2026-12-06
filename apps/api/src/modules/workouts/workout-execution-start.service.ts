@@ -3,6 +3,7 @@ import {
   WorkoutExecutionSnapshotSchema,
   WorkoutExecutionSchema,
   WorkoutResultSchema,
+  resolveExerciseTargets,
   type CloseExecutionOperation,
   type CorrectResultOperation,
   type WorkoutExecution,
@@ -32,9 +33,12 @@ import {
   type WorkoutSyncResponse,
   type WorkoutResult,
   type WorkoutCorrection,
+  type WorkoutExecutionExerciseSelectionsRequest,
+  type WorkoutExecutionExerciseSelectionsResponse,
   type PlannedBlock,
   type PlannedExercise,
   type PlannedSession,
+  type TargetOverrides,
 } from '@trakia/contracts'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -283,6 +287,127 @@ export class WorkoutExecutionStartService {
       key: exercise.key,
       name: exercise.name,
       externalReferences: exercise.externalReferences,
+    })
+  }
+
+  async updateExerciseSelections(
+    userId: string,
+    executionId: string,
+    input: WorkoutExecutionExerciseSelectionsRequest,
+  ): Promise<WorkoutExecutionExerciseSelectionsResponse> {
+    return this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(WorkoutExecutionRecord)
+      const record = await repository.findOne({
+        where: { id: executionId, userId },
+        lock: { mode: 'pessimistic_write' },
+      })
+      if (!record) throw new WorkoutExecutionSessionNotFoundError()
+      if (record.status !== 'in_progress') throw new WorkoutExecutionClosedError()
+      const snapshot = record.snapshot
+      const block = snapshot?.session.blocks.find(({ key }) => key === input.blockKey)
+      if (!snapshot || !block) throw new WorkoutExecutionResultInvalidError()
+      const appearances = exercisesForBlock(block)
+      for (const selection of input.selections) {
+        const appearance = appearances.find(({ key }) => key === selection.plannedExerciseKey)
+        const exercise = snapshot.exercises.find(({ key }) => key === selection.exerciseKey)
+        if (
+          !appearance ||
+          ![
+            appearance.exerciseKey,
+            ...(appearance.alternatives ?? []).map(({ exerciseKey }) => exerciseKey),
+          ].includes(selection.exerciseKey) ||
+          !exercise
+        )
+          throw new WorkoutExecutionResultInvalidError()
+        const alternativeKey = appearance.alternatives?.find(
+          ({ exerciseKey }) => exerciseKey === selection.exerciseKey,
+        )?.key
+        const indexedOverrides: Array<{ targetOverrides: TargetOverrides }> =
+          block.type === 'sets' && 'overridesBySet' in appearance
+            ? ((appearance.overridesBySet as Array<{ targetOverrides: TargetOverrides }> | undefined) ?? [])
+            : block.type === 'circuit' && block.mode === 'rounds' && 'overridesByRound' in appearance
+              ? ((appearance.overridesByRound as Array<{ targetOverrides: TargetOverrides }> | undefined) ??
+                [])
+              : []
+        try {
+          resolveExerciseTargets(appearance, exercise.supportedMetrics, { alternativeKey })
+          for (const override of indexedOverrides)
+            resolveExerciseTargets(appearance, exercise.supportedMetrics, {
+              alternativeKey,
+              targetOverrides: override.targetOverrides,
+            })
+        } catch {
+          throw new WorkoutExecutionResultInvalidError()
+        }
+      }
+
+      const next = new Map(
+        (record.exerciseSelections ?? []).map((selection) => [
+          `${selection.blockKey}:${selection.plannedExerciseKey}`,
+          selection,
+        ]),
+      )
+      for (const selection of input.selections) {
+        next.set(`${input.blockKey}:${selection.plannedExerciseKey}`, {
+          blockKey: input.blockKey,
+          plannedExerciseKey: selection.plannedExerciseKey,
+          exerciseKey: selection.exerciseKey,
+        })
+      }
+      const exerciseSelections = [...next.values()].sort((left, right) =>
+        `${left.blockKey}:${left.plannedExerciseKey}`.localeCompare(
+          `${right.blockKey}:${right.plannedExerciseKey}`,
+        ),
+      )
+      if (isDeepStrictEqual(record.exerciseSelections ?? [], exerciseSelections))
+        return { executionId, blockKey: input.blockKey, exerciseSelections }
+
+      const activeTimer = record.activeTimer
+      if (activeTimer) {
+        if (activeTimer.kind === 'circuitRest' && activeTimer.blockKey === input.blockKey) {
+          // A finished circuit round is a safe window; the rest anchor remains unchanged.
+        } else if (activeTimer.kind === 'rest') {
+          const previous = (record.results ?? []).find(({ id }) => id === activeTimer.resultId)
+          const restSeconds = plannedRestSeconds(record.snapshot, activeTimer)
+          if (!previous?.actualMetrics || restSeconds === null)
+            throw new WorkoutExecutionResultConflictError()
+          const [{ confirmedAt }] = await manager.query('SELECT clock_timestamp() AS "confirmedAt"')
+          if (effectiveElapsedSeconds(activeTimer.startedAt, record.pauses ?? [], confirmedAt) < restSeconds)
+            throw new WorkoutExecutionResultConflictError()
+        } else {
+          throw new WorkoutExecutionResultConflictError()
+        }
+      }
+      const results = record.results ?? []
+      if (
+        results.some(
+          (result) =>
+            result.blockKey === input.blockKey && result.status === 'performed' && !result.actualMetrics,
+        )
+      )
+        throw new WorkoutExecutionResultConflictError()
+      if (block.type === 'circuit' && block.mode === 'rounds') {
+        const hasIncompleteRound = (record.circuitRounds ?? [])
+          .filter((round) => round.blockKey === input.blockKey)
+          .some((round) =>
+            block.exercises.some((appearance) => {
+              const result = results.find(
+                (candidate) =>
+                  candidate.type === 'circuit' &&
+                  candidate.blockKey === input.blockKey &&
+                  candidate.plannedExerciseKey === appearance.key &&
+                  candidate.round.kind === 'planned' &&
+                  candidate.round.roundIndex === round.roundIndex,
+              )
+              return result?.status !== 'performed' || !result.actualMetrics
+            }),
+          )
+        if (hasIncompleteRound) throw new WorkoutExecutionResultConflictError()
+      }
+      WorkoutExecutionSchema.parse({ ...toExecution(record), exerciseSelections })
+      record.exerciseSelections = exerciseSelections
+      await repository.save(record)
+      return { executionId, blockKey: input.blockKey, exerciseSelections }
     })
   }
 
@@ -540,6 +665,7 @@ export class WorkoutExecutionStartService {
       const activeTimer: WorkoutExecutionActiveTimer = {
         kind: 'work',
         ...input,
+        actualExerciseKey: selectedExerciseKey(record, input.blockKey, input.plannedExerciseKey),
         startedAt: new Date(startedAt).toISOString(),
       }
       record.activeTimer = activeTimer
@@ -617,6 +743,10 @@ export class WorkoutExecutionStartService {
         kind: 'circuitRound',
         blockKey: input.blockKey,
         roundIndex: input.roundIndex,
+        exerciseSelections: block.exercises.map((appearance) => ({
+          plannedExerciseKey: appearance.key,
+          exerciseKey: selectedExerciseKey(record, input.blockKey, appearance.key),
+        })),
         startedAt: new Date(startedAt).toISOString(),
       }
       record.workStartedAt ??= new Date(startedAt)
@@ -654,6 +784,7 @@ export class WorkoutExecutionStartService {
       const round: WorkoutCircuitRound = {
         blockKey: input.blockKey,
         roundIndex: input.roundIndex,
+        ...(timer.exerciseSelections ? { exerciseSelections: timer.exerciseSelections } : {}),
         startedAt: timer.startedAt,
         finishedAt: new Date(finishedAt).toISOString(),
         activeSeconds,
@@ -866,6 +997,31 @@ export class WorkoutExecutionStartService {
 
       const result = input.result
       if (result.activeSeconds !== undefined) throw new WorkoutExecutionResultInvalidError()
+      if (
+        result.type === 'sets' &&
+        record.activeTimer?.kind === 'work' &&
+        record.activeTimer.actualExerciseKey &&
+        result.actualExerciseKey !== record.activeTimer.actualExerciseKey
+      )
+        throw new WorkoutExecutionResultConflictError()
+      if (result.type === 'circuit' && result.round.kind === 'planned') {
+        const captured =
+          (record.activeTimer?.kind === 'circuitRound' &&
+          record.activeTimer.blockKey === result.blockKey &&
+          record.activeTimer.roundIndex === result.round.roundIndex
+            ? record.activeTimer.exerciseSelections
+            : undefined
+          )?.find(({ plannedExerciseKey }) => plannedExerciseKey === result.plannedExerciseKey) ??
+          record.circuitRounds
+            ?.find(
+              (round) => round.blockKey === result.blockKey && round.roundIndex === result.round.roundIndex,
+            )
+            ?.exerciseSelections?.find(
+              ({ plannedExerciseKey }) => plannedExerciseKey === result.plannedExerciseKey,
+            )
+        if (captured && result.status === 'performed' && result.actualExerciseKey !== captured.exerciseKey)
+          throw new WorkoutExecutionResultConflictError()
+      }
       const isOnlineSet = isOnlinePlannedSet(record.snapshot, result)
       const isCircuitResult = isOnlineCircuitResult(
         record.snapshot,
@@ -946,6 +1102,7 @@ export class WorkoutExecutionStartService {
               resultId: restSource.id,
               blockKey: restSource.blockKey,
               plannedExerciseKey: restSource.plannedExerciseKey,
+              actualExerciseKey: restSource.actualExerciseKey,
               unit: { kind: 'planned', setIndex: restSource.unit.setIndex },
               startedAt: new Date(finishedAt!).toISOString(),
             }
@@ -1688,6 +1845,23 @@ function exercisesForBlock(block: PlannedBlock): PlannedExercise[] {
     : block.exercises
 }
 
+function selectedExerciseKey(
+  record: WorkoutExecutionRecord,
+  blockKey: string,
+  plannedExerciseKey: string,
+): string {
+  return (
+    record.exerciseSelections?.find(
+      (selection) => selection.blockKey === blockKey && selection.plannedExerciseKey === plannedExerciseKey,
+    )?.exerciseKey ??
+    record.snapshot?.session.blocks.flatMap(exercisesForBlock).find(({ key }) => key === plannedExerciseKey)
+      ?.exerciseKey ??
+    (() => {
+      throw new WorkoutExecutionResultInvalidError()
+    })()
+  )
+}
+
 function toExecution(record: WorkoutExecutionRecord): WorkoutExecution {
   if (!record.snapshot) throw new Error('Stored workout execution is missing its snapshot.')
   return {
@@ -1709,6 +1883,7 @@ function toExecution(record: WorkoutExecutionRecord): WorkoutExecution {
       : {}),
     pauses: record.pauses ?? [],
     ...((record.circuitRounds ?? []).length ? { circuitRounds: record.circuitRounds } : {}),
+    exerciseSelections: record.exerciseSelections ?? [],
     ...(record.amrap ? { amrap: record.amrap } : {}),
     ...(record.activeTimer ? { activeTimer: record.activeTimer } : {}),
     results: record.results ?? [],
