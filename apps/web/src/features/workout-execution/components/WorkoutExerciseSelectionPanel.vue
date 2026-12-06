@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useQueries } from '@tanstack/vue-query'
 import type {
   ExerciseCategory,
   ExerciseEnrichmentResponse,
@@ -7,6 +8,8 @@ import type {
 } from '@trakia/contracts'
 import ExerciseMediaCard from './ExerciseMediaCard.vue'
 import ExerciseMediaDetail from './ExerciseMediaDetail.vue'
+import { getExecutionExerciseEnrichment } from '../api/exercise-enrichment'
+import { exerciseEnrichmentQueryKeys } from '../exercise-enrichment-queries.js'
 import { useExecutionExerciseEnrichment } from '../useExerciseEnrichment'
 
 export type ExerciseSelectionOption = {
@@ -43,6 +46,39 @@ const infoOption = computed(() =>
   props.groups
     .flatMap(({ options }) => options)
     .find(({ exerciseKey }) => exerciseKey === infoExerciseKey.value),
+)
+const enrichmentExerciseKeys = computed(() => [
+  ...new Set(
+    props.groups.flatMap(({ options }) =>
+      options
+        .filter(({ externalReferences }) =>
+          externalReferences?.some((reference) => reference.provider === 'wger'),
+        )
+        .map(({ exerciseKey }) => exerciseKey),
+    ),
+  ),
+])
+const enrichmentQueries = useQueries({
+  queries: computed(() =>
+    enrichmentExerciseKeys.value.map((exerciseKey) => ({
+      queryKey: exerciseEnrichmentQueryKeys.execution(props.executionId, exerciseKey),
+      queryFn: () => getExecutionExerciseEnrichment(props.executionId, exerciseKey),
+      staleTime: 5 * 60 * 1000,
+      retry: false,
+      refetchOnWindowFocus: false,
+    })),
+  ),
+})
+const enrichmentByExerciseKey = computed(
+  () =>
+    new Map(
+      enrichmentExerciseKeys.value.map(
+        (exerciseKey, index) => [exerciseKey, enrichmentQueries.value[index]?.data] as const,
+      ),
+    ),
+)
+const loadingEnrichmentKeys = computed(
+  () => new Set(enrichmentExerciseKeys.value.filter((_, index) => enrichmentQueries.value[index]?.isPending)),
 )
 const enrichmentQuery = useExecutionExerciseEnrichment(
   computed(() => props.executionId),
@@ -90,7 +126,8 @@ function confirm() {
           :category="option.category"
           :targets="option.targets"
           :external-references="option.externalReferences"
-          :enrichment="option.enrichment"
+          :enrichment="enrichmentByExerciseKey.get(option.exerciseKey) ?? option.enrichment"
+          :loading="loadingEnrichmentKeys.has(option.exerciseKey)"
           :selected="localSelections[group.plannedExerciseKey] === option.exerciseKey"
           :primary="option.primary"
           @select="select(group.plannedExerciseKey, $event)"

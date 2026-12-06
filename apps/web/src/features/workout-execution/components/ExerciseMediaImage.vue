@@ -32,7 +32,15 @@ function onImageError() {
 <template>
   <div
     class="exercise-media-image"
-    :class="[`is-${icon}`, { 'is-loading': loading, 'is-compact': compact, 'is-video': kind === 'youtube' }]"
+    :class="[
+      `is-${icon}`,
+      {
+        'is-loading': loading,
+        'is-compact': compact,
+        'is-video': kind === 'youtube',
+        'is-wger-image': kind === 'wger' && showImage,
+      },
+    ]"
     aria-hidden="true"
   >
     <span v-if="loading" class="exercise-media-image__skeleton"></span>
@@ -96,6 +104,9 @@ function onImageError() {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.is-wger-image {
+  background: #f4f4f4;
 }
 .exercise-media-image__fallback {
   width: 30px;
