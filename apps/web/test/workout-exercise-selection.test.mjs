@@ -53,6 +53,24 @@ const execution = {
             { key: 'row', exerciseKey: 'cable-row', targets: { reps: 10 } },
           ],
         },
+        {
+          type: 'circuit',
+          key: 'amrap',
+          mode: 'amrap',
+          maxDurationSeconds: 300,
+          exercises: [
+            {
+              key: 'burpees',
+              exerciseKey: 'burpee',
+              targets: { reps: 8 },
+              alternatives: [
+                { key: 'step-back', exerciseKey: 'step-back-burpee', targetOverrides: { reps: 12 } },
+              ],
+              overridesByRound: [{ index: 2, targetOverrides: { reps: 6 } }],
+            },
+            { key: 'bike', exerciseKey: 'stationary-bike', targets: { duration: 30 } },
+          ],
+        },
       ],
     },
     exercises: [
@@ -68,6 +86,13 @@ const execution = {
         name: key,
         category: 'strength',
         supportedMetrics: ['reps', 'weight'],
+        externalReferences: [],
+      })),
+      ...['burpee', 'step-back-burpee', 'stationary-bike'].map((key) => ({
+        key,
+        name: key,
+        category: 'strength',
+        supportedMetrics: key === 'stationary-bike' ? ['duration'] : ['reps'],
         externalReferences: [],
       })),
     ],
@@ -130,6 +155,31 @@ test('server-confirmed choices restore directly and circuit targets follow the s
   const group = plannedSelectionGroups(recovered, 'superset', 2)[0]
   assert.equal(group.selectedExerciseKey, 'incline-press')
   assert.deepEqual(group.options[1].targets, ['6 reps'])
-  assert.equal(blockDisplayName('main-lifts', 'sets'), 'Main Lifts')
-  assert.equal(blockDisplayName('superset', 'circuit'), 'Superserie')
+  assert.equal(blockDisplayName('main-lifts'), 'Main Lifts')
+})
+
+test('AMRAP selection groups include every appearance and resolve chosen alternative targets', () => {
+  const groups = plannedSelectionGroups(execution, 'amrap', 2)
+  assert.equal(groups.length, 2)
+  assert.deepEqual(
+    groups[0].options.map(({ targets }) => targets),
+    [['6 reps'], ['6 reps']],
+  )
+  assert.deepEqual(
+    groups[1].options.map(({ targets }) => targets),
+    [['30 s']],
+  )
+  assert.equal(blockHasAlternatives(execution, 'amrap'), true)
+  const confirmed = {
+    ...execution,
+    exerciseSelections: [
+      { blockKey: 'amrap', plannedExerciseKey: 'burpees', exerciseKey: 'step-back-burpee' },
+      { blockKey: 'amrap', plannedExerciseKey: 'bike', exerciseKey: 'stationary-bike' },
+    ],
+  }
+  assert.equal(blockSelectionConfirmed(confirmed, 'amrap'), true)
+  assert.equal(
+    selectedExerciseKey(confirmed, 'amrap', { key: 'burpees', exerciseKey: 'burpee' }),
+    'step-back-burpee',
+  )
 })

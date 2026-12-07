@@ -325,7 +325,7 @@ export class WorkoutExecutionStartService {
         const indexedOverrides: Array<{ targetOverrides: TargetOverrides }> =
           block.type === 'sets' && 'overridesBySet' in appearance
             ? ((appearance.overridesBySet as Array<{ targetOverrides: TargetOverrides }> | undefined) ?? [])
-            : block.type === 'circuit' && block.mode === 'rounds' && 'overridesByRound' in appearance
+            : block.type === 'circuit' && 'overridesByRound' in appearance
               ? ((appearance.overridesByRound as Array<{ targetOverrides: TargetOverrides }> | undefined) ??
                 [])
               : []
@@ -361,6 +361,8 @@ export class WorkoutExecutionStartService {
       )
       if (isDeepStrictEqual(record.exerciseSelections ?? [], exerciseSelections))
         return { executionId, blockKey: input.blockKey, exerciseSelections }
+
+      if (record.amrap?.blockKey === input.blockKey) throw new WorkoutExecutionResultConflictError()
 
       const activeTimer = record.activeTimer
       if (activeTimer) {
@@ -438,6 +440,16 @@ export class WorkoutExecutionStartService {
         }
         if (record.status !== 'in_progress' || record.activeTimer)
           throw new WorkoutExecutionAmrapConflictError()
+        if (
+          block.exercises.some(({ alternatives }) => alternatives?.length) &&
+          !block.exercises.every((appearance) =>
+            record.exerciseSelections?.some(
+              (selection) =>
+                selection.blockKey === block.key && selection.plannedExerciseKey === appearance.key,
+            ),
+          )
+        )
+          throw new WorkoutExecutionResultConflictError()
         const [{ startedAt }] = await manager.query('SELECT clock_timestamp() AS "startedAt"')
         record.amrap = { blockKey: block.key, startedAt: new Date(startedAt).toISOString(), rounds: [] }
         record.workStartedAt ??= new Date(startedAt)
@@ -997,6 +1009,13 @@ export class WorkoutExecutionStartService {
 
       const result = input.result
       if (result.activeSeconds !== undefined) throw new WorkoutExecutionResultInvalidError()
+      if (
+        result.type === 'circuit' &&
+        result.round.kind === 'amrap' &&
+        result.status === 'performed' &&
+        result.actualExerciseKey !== selectedExerciseKey(record, result.blockKey, result.plannedExerciseKey)
+      )
+        throw new WorkoutExecutionResultConflictError()
       if (
         result.type === 'sets' &&
         record.activeTimer?.kind === 'work' &&

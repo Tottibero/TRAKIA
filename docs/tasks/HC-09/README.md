@@ -8,8 +8,8 @@ Este bloque incorpora información e imágenes externas de ejercicios y selecci�
 | [HC-09-02](HC-09-02.md) | Completada | Integración backend autenticada con wger; verificaciones locales y auditoría arquitectónica sin bloqueos. Recomendación no bloqueante aceptada; revisión legal de atribución pendiente. |
 | [HC-09-03](HC-09-03.md) | Completada | Componentes multimedia reutilizables y consultas separadas catálogo/snapshot; `pnpm check`, smoke Chrome y auditoría arquitectónica sin hallazgos. Aceptación registrada en el commit local. |
 | [HC-09-04](HC-09-04.md) | Completada | Selección persistida de alternativas en fuerza y superseries; `pnpm check`, integración `trakia_test` y auditoría arquitectónica sin hallazgos. Aceptación registrada en el cierre local. |
-| HC-09-05 | Prevista | Alternativas en circuitos de rondas fijas y AMRAP. |
+| [HC-09-05](HC-09-05.md) | Completada | Aceptación funcional/visual, `pnpm check`, integración `trakia_test` y auditoría arquitectónica sin hallazgos; cierre local registrado. HC-09-05b es seguimiento aprobado, aún no implementado. |
 | HC-09-06 | Prevista | Alternativas en HIIT e intervalos. |
 | HC-09-07 | Prevista | Verificación integral y cierre del bloque. |
 
-Las dependencias y decisiones abiertas están en [el diseño](exercise-enrichment-design.md). Las fichas de HC-09-05 en adelante se crearán al autorizarlas; todavía no son especificaciones aprobadas.
+Las dependencias y decisiones abiertas están en [el diseño](exercise-enrichment-design.md). La especificación de HC-09-05 procede de la solicitud aprobada del propietario; HC-09-06 y HC-09-07 siguen pendientes de autorización.

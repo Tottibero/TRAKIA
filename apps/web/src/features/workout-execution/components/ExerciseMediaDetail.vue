@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import type {
   ExerciseCategory,
   ExerciseEnrichmentResponse,
@@ -21,6 +21,9 @@ const props = withDefaults(
 
 const emit = defineEmits<{ close: [] }>()
 const isOpen = ref(true)
+const detailHeader = useTemplateRef<{
+  scrollIntoView: (options: { behavior: 'auto' | 'smooth'; block: 'start' }) => void
+}>('detailHeader')
 
 const content = computed(() =>
   props.enrichment?.status === 'available' ? props.enrichment.content : undefined,
@@ -42,6 +45,12 @@ function closeDetail() {
   isOpen.value = false
   emit('close')
 }
+
+function scrollToHeader(behavior: 'auto' | 'smooth') {
+  detailHeader.value?.scrollIntoView({ behavior, block: 'start' })
+}
+
+defineExpose({ scrollToHeader })
 </script>
 
 <template>
@@ -51,7 +60,7 @@ function closeDetail() {
     role="region"
     :aria-label="`Información multimedia de ${name}`"
   >
-    <header class="exercise-media-detail__header">
+    <header ref="detailHeader" class="exercise-media-detail__header">
       <h2>{{ name }}</h2>
       <button class="exercise-media-detail__close" type="button" @click="closeDetail">Cerrar</button>
     </header>

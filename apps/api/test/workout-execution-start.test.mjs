@@ -551,6 +551,11 @@ test('fixed-round exercise choices are captured per appearance, locked for parti
             exerciseKey: 'row',
             alternatives: [{ key: 'cable', exerciseKey: 'cable-row' }],
           },
+          {
+            key: 'squat',
+            exerciseKey: 'squat',
+            alternatives: [{ key: 'goblet', exerciseKey: 'goblet-squat' }],
+          },
         ],
       },
     ],
@@ -562,6 +567,7 @@ test('fixed-round exercise choices are captured per appearance, locked for parti
     selections: [
       { plannedExerciseKey: 'press', exerciseKey: 'incline-press' },
       { plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+      { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
     ],
   })
   const first = { blockKey: 'superset', roundIndex: 1 }
@@ -569,6 +575,7 @@ test('fixed-round exercise choices are captured per appearance, locked for parti
   assert.deepEqual(timer.execution.activeTimer.exerciseSelections, [
     { plannedExerciseKey: 'press', exerciseKey: 'incline-press' },
     { plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+    { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
   ])
   await assert.rejects(
     service.updateExerciseSelections(userId, started.execution.id, {
@@ -625,6 +632,18 @@ test('fixed-round exercise choices are captured per appearance, locked for parti
       actualMetrics: { reps: 10 },
     },
   })
+  await service.recordResult(userId, started.execution.id, {
+    result: {
+      type: 'circuit',
+      id: randomUUID(),
+      blockKey: 'superset',
+      plannedExerciseKey: 'squat',
+      actualExerciseKey: 'goblet-squat',
+      round: { kind: 'planned', roundIndex: 1 },
+      status: 'performed',
+      actualMetrics: { reps: 12, weightKg: 20 },
+    },
+  })
   await service.updateExerciseSelections(userId, started.execution.id, {
     blockKey: 'superset',
     selections: [{ plannedExerciseKey: 'press', exerciseKey: 'press' }],
@@ -637,7 +656,102 @@ test('fixed-round exercise choices are captured per appearance, locked for parti
   assert.deepEqual(secondRound.execution.activeTimer.exerciseSelections, [
     { plannedExerciseKey: 'press', exerciseKey: 'press' },
     { plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+    { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
   ])
+})
+
+test('AMRAP requires every appearance to be confirmed before start and locks choices for the running block', async () => {
+  const amrapSession = {
+    type: 'session',
+    key: 'monday',
+    date: today,
+    blocks: [
+      {
+        type: 'circuit',
+        key: 'amrap',
+        mode: 'amrap',
+        maxDurationSeconds: 60,
+        exercises: [
+          { key: 'row', exerciseKey: 'row', alternatives: [{ key: 'cable', exerciseKey: 'cable-row' }] },
+          {
+            key: 'squat',
+            exerciseKey: 'squat',
+            alternatives: [{ key: 'goblet', exerciseKey: 'goblet-squat' }],
+          },
+        ],
+      },
+    ],
+  }
+  const { rows, service } = createHarness({ plannedSession: amrapSession })
+  const started = await startAndBegin(service)
+  const start = { blockKey: 'amrap', action: 'start' }
+  await assert.rejects(
+    service.transitionAmrap(userId, started.execution.id, start),
+    WorkoutExecutionResultConflictError,
+  )
+  assert.equal(rows[0].amrap, undefined)
+  await service.updateExerciseSelections(userId, started.execution.id, {
+    blockKey: 'amrap',
+    selections: [
+      { plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+      { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+    ],
+  })
+  const running = await service.transitionAmrap(userId, started.execution.id, start)
+  assert.equal(running.execution.amrap.blockKey, 'amrap')
+  assert.equal(running.execution.exerciseSelections.length, 2)
+  await assert.rejects(
+    service.updateExerciseSelections(userId, started.execution.id, {
+      blockKey: 'amrap',
+      selections: [{ plannedExerciseKey: 'row', exerciseKey: 'row' }],
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  rows[0].amrap.startedAt = '2026-11-16T09:59:50.000Z'
+  await service.transitionAmrap(userId, started.execution.id, { blockKey: 'amrap', action: 'finish' })
+  await assert.rejects(
+    service.recordResult(userId, started.execution.id, {
+      result: {
+        type: 'circuit',
+        id: randomUUID(),
+        blockKey: 'amrap',
+        plannedExerciseKey: 'row',
+        actualExerciseKey: 'row',
+        round: { kind: 'amrap', roundIndex: 1 },
+        status: 'performed',
+        actualMetrics: { reps: 8 },
+      },
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  const result = await service.recordResult(userId, started.execution.id, {
+    result: {
+      type: 'circuit',
+      id: randomUUID(),
+      blockKey: 'amrap',
+      plannedExerciseKey: 'row',
+      actualExerciseKey: 'cable-row',
+      round: { kind: 'amrap', roundIndex: 1 },
+      status: 'performed',
+      actualMetrics: { reps: 8 },
+    },
+  })
+  assert.equal(result.result.actualExerciseKey, 'cable-row')
+  await assert.rejects(
+    service.recordResult(userId, started.execution.id, {
+      result: {
+        type: 'circuit',
+        id: randomUUID(),
+        blockKey: 'amrap',
+        plannedExerciseKey: 'squat',
+        actualExerciseKey: 'goblet-squat',
+        round: { kind: 'amrap', roundIndex: 1 },
+        status: 'performed',
+        actualMetrics: { durationSeconds: 30 },
+      },
+    }),
+    WorkoutExecutionResultInvalidError,
+  )
 })
 
 const request = { requestId, planId, sessionId }

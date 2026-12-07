@@ -22,12 +22,7 @@ import WorkoutExecutionSummary from '../components/WorkoutExecutionSummary.vue'
 import { createOnlineCircuitFlow } from '../online-circuit-flow'
 import { onlineCircuitModalityLabel, shouldShowOnlineCircuitResults } from '../online-circuit-presentation'
 import { circuitDurationExercises } from '../circuit-duration-timer'
-import {
-  blockDisplayName,
-  blockHasAlternatives,
-  blockSelectionConfirmed,
-  plannedSelectionGroups,
-} from '../exercise-selection'
+import { blockHasAlternatives, blockSelectionConfirmed, plannedSelectionGroups } from '../exercise-selection'
 import {
   firstIncompleteOnlineExecutionBlock,
   onlineExecutionBlockLocation,
@@ -175,7 +170,7 @@ onBeforeUnmount(() => {
       <WorkoutExerciseSelectionPanel
         v-else-if="needsInitialSelection || showExerciseSelector"
         :execution-id="props.executionId"
-        :block-name="blockDisplayName(flow.currentBlock.value!.key, 'circuit')"
+        :block-name="modalityLabel"
         :groups="selectionGroups"
         :saving="isSavingSelection"
         :error="selectionError"

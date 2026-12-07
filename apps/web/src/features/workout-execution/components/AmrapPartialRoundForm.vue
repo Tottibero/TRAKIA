@@ -4,6 +4,7 @@ import type { ActualMetrics, WorkoutExecution } from '@trakia/contracts'
 import { actualMetricInputConstraints } from '../metric-input-constraints'
 import { resolveAmrapRoundTargets } from '../amrap-round-targets.ts'
 import { amrapMetricInputValue } from '../amrap-result-review.js'
+import { selectedExerciseKey } from '../exercise-selection.ts'
 
 type PartialExercise = { appearanceKey: string; actualMetrics?: ActualMetrics }
 
@@ -39,8 +40,15 @@ const block = computed(() =>
 const rows = computed(() => {
   if (block.value?.type !== 'circuit' || block.value.mode !== 'amrap') return []
   return block.value.exercises.map((appearance) => {
-    const exercise = props.execution.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)!
-    const targets = resolveAmrapRoundTargets(appearance, exercise.supportedMetrics, props.roundIndex)
+    const actualKey = selectedExerciseKey(props.execution, props.blockKey, appearance)
+    const exercise = props.execution.snapshot.exercises.find(({ key }) => key === actualKey)!
+    const alternativeKey = appearance.alternatives?.find(({ exerciseKey }) => exerciseKey === actualKey)?.key
+    const targets = resolveAmrapRoundTargets(
+      appearance,
+      exercise.supportedMetrics,
+      props.roundIndex,
+      alternativeKey,
+    )
     const result = props.execution.results.find(
       (candidate) =>
         candidate.type === 'circuit' &&

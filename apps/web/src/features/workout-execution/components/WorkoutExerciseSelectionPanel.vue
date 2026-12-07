@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useQueries } from '@tanstack/vue-query'
 import type {
   ExerciseCategory,
   ExerciseEnrichmentResponse,
   ExerciseExternalReference,
 } from '@trakia/contracts'
-import ExerciseMediaCard from './ExerciseMediaCard.vue'
+import ExerciseMediaCard, { type ExerciseMediaInfoTrigger } from './ExerciseMediaCard.vue'
 import ExerciseMediaDetail from './ExerciseMediaDetail.vue'
 import { getExecutionExerciseEnrichment } from '../api/exercise-enrichment'
 import { exerciseEnrichmentQueryKeys } from '../exercise-enrichment-queries.js'
@@ -36,6 +36,8 @@ const props = defineProps<{
   error?: boolean
   errorMessage?: string
   buttonLabel?: string
+  subtitle?: string
+  displayHeading?: boolean
 }>()
 const emit = defineEmits<{
   confirm: [selections: Array<{ plannedExerciseKey: string; exerciseKey: string }>]
@@ -47,6 +49,8 @@ const infoOption = computed(() =>
     .flatMap(({ options }) => options)
     .find(({ exerciseKey }) => exerciseKey === infoExerciseKey.value),
 )
+const detail = useTemplateRef<InstanceType<typeof ExerciseMediaDetail>>('detail')
+const infoTrigger = shallowRef<ExerciseMediaInfoTrigger | null>(null)
 const enrichmentExerciseKeys = computed(() => [
   ...new Set(
     props.groups.flatMap(({ options }) =>
@@ -108,13 +112,38 @@ function confirm() {
     })),
   )
 }
+
+function scrollBehavior(): 'auto' | 'smooth' {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+}
+
+async function openInfo(input: { exerciseKey: string; trigger: ExerciseMediaInfoTrigger }) {
+  infoTrigger.value = input.trigger
+  infoExerciseKey.value = input.exerciseKey
+  await nextTick()
+  detail.value?.scrollToHeader(scrollBehavior())
+}
+
+async function closeInfo() {
+  const trigger = infoTrigger.value
+  infoExerciseKey.value = null
+  infoTrigger.value = null
+  await nextTick()
+  if (!trigger?.isConnected) return
+  trigger.focus({ preventScroll: true })
+  trigger.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
+}
 </script>
 
 <template>
   <section class="w-full space-y-5" :aria-label="blockName">
-    <h1 class="break-words text-center text-2xl font-semibold leading-tight tracking-[-0.035em]">
+    <h1
+      class="break-words text-center font-semibold leading-tight tracking-[-0.035em]"
+      :class="displayHeading ? 'text-3xl' : 'text-2xl'"
+    >
       {{ blockName }}
     </h1>
+    <p v-if="subtitle" class="-mt-3 text-center text-sm text-[var(--trakia-muted)]">{{ subtitle }}</p>
     <fieldset v-for="group in groups" :key="group.plannedExerciseKey" class="min-w-0">
       <legend v-if="groups.length > 1" class="mb-2 text-base font-semibold">{{ group.title }}</legend>
       <div class="grid grid-cols-2 gap-3">
@@ -131,7 +160,7 @@ function confirm() {
           :selected="localSelections[group.plannedExerciseKey] === option.exerciseKey"
           :primary="option.primary"
           @select="select(group.plannedExerciseKey, $event)"
-          @info="infoExerciseKey = $event"
+          @info="openInfo"
         />
       </div>
     </fieldset>
@@ -156,11 +185,12 @@ function confirm() {
     </button>
     <ExerciseMediaDetail
       v-if="infoOption"
+      ref="detail"
       :name="infoOption.name"
       :category="infoOption.category"
       :external-references="infoOption.externalReferences"
       :enrichment="enrichmentQuery.data.value ?? infoOption.enrichment"
-      @close="infoExerciseKey = null"
+      @close="closeInfo"
     />
   </section>
 </template>

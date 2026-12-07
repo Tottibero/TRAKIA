@@ -108,6 +108,26 @@ function harness({ initial, onTransition, overrides = {}, count = 3 } = {}) {
         }
       return { execution: stored, replayed: false }
     },
+    updateExerciseSelections: async (_id, input) => {
+      const byAppearance = new Map(
+        (stored.exerciseSelections ?? []).map((selection) => [
+          `${selection.blockKey}:${selection.plannedExerciseKey}`,
+          selection,
+        ]),
+      )
+      for (const selection of input.selections)
+        byAppearance.set(`${input.blockKey}:${selection.plannedExerciseKey}`, {
+          blockKey: input.blockKey,
+          ...selection,
+        })
+      stored = { ...stored, exerciseSelections: [...byAppearance.values()] }
+      writes.push(['selection', input])
+      return {
+        executionId: stored.id,
+        blockKey: input.blockKey,
+        exerciseSelections: stored.exerciseSelections,
+      }
+    },
     recordResult: async (_id, input) => {
       writes.push(['result', input.result])
       const existing = stored.results.find(({ id }) => id === input.result.id)
@@ -190,6 +210,92 @@ test('uses objectives specific to each AMRAP round in the active flow', async ()
   await testFlow.flow.start()
   await testFlow.flow.completeRound()
   assert.deepEqual(testFlow.flow.entries.value[0].targets, { reps: 11 })
+})
+
+test('AMRAP with alternatives waits for joint server confirmation before starting', async () => {
+  const planned = execution({ count: 2 })
+  const appearance = planned.snapshot.session.blocks[0].exercises[0]
+  appearance.alternatives = [{ key: 'scaled', exerciseKey: 'scaled-movement', targetOverrides: { reps: 12 } }]
+  planned.snapshot.exercises.push({
+    key: 'scaled-movement',
+    name: 'Movimiento adaptado',
+    category: 'strength',
+    supportedMetrics: ['reps'],
+  })
+  const testFlow = harness({ initial: planned, count: 2 })
+  await testFlow.flow.recover()
+  assert.equal(testFlow.flow.needsInitialSelection.value, true)
+  assert.equal(testFlow.flow.canStart.value, false)
+  assert.equal(testFlow.flow.entries.value[0].exercise.name, 'Movimiento 1')
+  assert.equal(
+    testFlow.writes.some(([kind]) => kind === 'transition'),
+    false,
+  )
+
+  await testFlow.flow.confirmSelections([
+    { plannedExerciseKey: 'exercise-1', exerciseKey: 'scaled-movement' },
+    { plannedExerciseKey: 'exercise-2', exerciseKey: 'movement-2' },
+  ])
+  assert.equal(testFlow.flow.needsInitialSelection.value, false)
+  assert.equal(testFlow.flow.canStart.value, true)
+  assert.equal(testFlow.flow.entries.value[0].exercise.name, 'Movimiento adaptado')
+  assert.deepEqual(testFlow.flow.entries.value[0].targets, { reps: 12 })
+  assert.deepEqual(
+    testFlow.writes.map(([kind]) => kind),
+    ['selection'],
+  )
+
+  await testFlow.flow.start()
+  assert.deepEqual(
+    testFlow.writes.map(([kind]) => kind),
+    ['selection', 'transition'],
+  )
+})
+
+test('AMRAP selection recovery skips the panel and a failed confirmation never starts the timer', async () => {
+  const planned = execution({ count: 2 })
+  planned.snapshot.session.blocks[0].exercises[0].alternatives = [
+    { key: 'scaled', exerciseKey: 'scaled-movement', targetOverrides: { reps: 12 } },
+  ]
+  planned.snapshot.exercises.push({
+    key: 'scaled-movement',
+    name: 'Movimiento adaptado',
+    category: 'strength',
+    supportedMetrics: ['reps'],
+  })
+  planned.exerciseSelections = [
+    { blockKey: 'amrap-block', plannedExerciseKey: 'exercise-1', exerciseKey: 'scaled-movement' },
+    { blockKey: 'amrap-block', plannedExerciseKey: 'exercise-2', exerciseKey: 'movement-2' },
+  ]
+  const recovered = harness({ initial: planned, count: 2 })
+  await recovered.flow.recover()
+  assert.equal(recovered.flow.needsInitialSelection.value, false)
+  assert.equal(recovered.flow.canStart.value, true)
+  assert.equal(recovered.flow.entries.value[0].exercise.name, 'Movimiento adaptado')
+
+  const pending = { ...planned, exerciseSelections: undefined }
+  const failed = harness({
+    initial: pending,
+    count: 2,
+    overrides: {
+      updateExerciseSelections: async () => {
+        throw new Error('HTTP 503')
+      },
+    },
+  })
+  await failed.flow.recover()
+  const confirmed = await failed.flow.confirmSelections([
+    { plannedExerciseKey: 'exercise-1', exerciseKey: 'scaled-movement' },
+    { plannedExerciseKey: 'exercise-2', exerciseKey: 'movement-2' },
+  ])
+  await failed.flow.start()
+  assert.equal(confirmed, false)
+  assert.equal(failed.flow.canStart.value, false)
+  assert.match(failed.flow.selectionError.value, /No se confirmaron/)
+  assert.equal(
+    failed.writes.some(([kind]) => kind === 'transition'),
+    false,
+  )
 })
 
 test('records consecutive rounds and timestamps once, even when requests replay', async () => {
@@ -297,7 +403,22 @@ test('recovers a paused AMRAP and a server-expired AMRAP without browser time au
 })
 
 test('finishes early distinctly, records an optional partial subset, and blocks close until metrics drafts settle', async () => {
-  const testFlow = harness({ count: 3 })
+  const planned = execution({ count: 3 })
+  planned.snapshot.session.blocks[0].exercises[1].alternatives = [
+    { key: 'scaled', exerciseKey: 'scaled-movement', targetOverrides: { reps: 12 } },
+  ]
+  planned.snapshot.exercises.push({
+    key: 'scaled-movement',
+    name: 'Movimiento adaptado',
+    category: 'strength',
+    supportedMetrics: ['reps'],
+  })
+  planned.exerciseSelections = planned.snapshot.session.blocks[0].exercises.map((appearance) => ({
+    blockKey: 'amrap-block',
+    plannedExerciseKey: appearance.key,
+    exerciseKey: appearance.key === 'exercise-2' ? 'scaled-movement' : appearance.exerciseKey,
+  }))
+  const testFlow = harness({ initial: planned, count: 3 })
   await testFlow.flow.recover()
   await testFlow.flow.start()
   await testFlow.flow.completeRound()
@@ -306,6 +427,7 @@ test('finishes early distinctly, records an optional partial subset, and blocks 
   assert.equal(testFlow.flow.isExpired.value, false)
   await testFlow.flow.savePartial([{ appearanceKey: 'exercise-2', actualMetrics: { reps: 7 } }])
   assert.equal(testFlow.flow.execution.value.results.length, 1)
+  assert.equal(testFlow.flow.execution.value.results.at(-1).actualExerciseKey, 'scaled-movement')
   assert.deepEqual(testFlow.flow.execution.value.results.at(-1).actualMetrics, { reps: 7 })
   assert.equal(testFlow.flow.execution.value.results.at(-1).round.roundIndex, 2)
   testFlow.flow.setPartialResultsPending(true)

@@ -6,6 +6,7 @@ import { metricPillColorClass } from '../../../shared/utils/metric-pill-presenta
 import { getAmrapMetricFields, proposedAmrapMetrics } from '../amrap-result-review.js'
 import { recordWorkoutExecutionResult } from '../api/execution'
 import { actualMetricInputConstraints } from '../metric-input-constraints'
+import { selectedExerciseKey } from '../exercise-selection.ts'
 
 type ResultDecision = 'performed' | 'skipped'
 const props = defineProps<{
@@ -39,8 +40,6 @@ const rounds = computed(() => {
     roundIndex: round.roundIndex,
     isPartial: false,
     exercises: currentBlock.exercises.map((appearance) => {
-      const exercise = props.execution.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)!
-      const targets = resolveAmrapRoundTargets(appearance, exercise.supportedMetrics, round.roundIndex)
       const result = props.execution.results.find(
         (candidate): candidate is CircuitResult =>
           candidate.type === 'circuit' &&
@@ -48,6 +47,18 @@ const rounds = computed(() => {
           candidate.plannedExerciseKey === appearance.key &&
           candidate.round.kind === 'amrap' &&
           candidate.round.roundIndex === round.roundIndex,
+      )
+      const actualKey =
+        result?.actualExerciseKey ?? selectedExerciseKey(props.execution, props.blockKey, appearance)
+      const exercise = props.execution.snapshot.exercises.find(({ key }) => key === actualKey)!
+      const alternativeKey = appearance.alternatives?.find(
+        ({ exerciseKey }) => exerciseKey === actualKey,
+      )?.key
+      const targets = resolveAmrapRoundTargets(
+        appearance,
+        exercise.supportedMetrics,
+        round.roundIndex,
+        alternativeKey,
       )
       return {
         rowKey: `${props.blockKey}:${round.roundIndex}:${appearance.key}`,
@@ -73,8 +84,16 @@ const rounds = computed(() => {
   const partialRows = partialResults.flatMap((result) => {
     const appearance = currentBlock.exercises.find(({ key }) => key === result.plannedExerciseKey)
     if (!appearance) return []
-    const exercise = props.execution.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)!
-    const targets = resolveAmrapRoundTargets(appearance, exercise.supportedMetrics, partialRoundIndex)
+    const actualKey =
+      result.actualExerciseKey ?? selectedExerciseKey(props.execution, props.blockKey, appearance)
+    const exercise = props.execution.snapshot.exercises.find(({ key }) => key === actualKey)!
+    const alternativeKey = appearance.alternatives?.find(({ exerciseKey }) => exerciseKey === actualKey)?.key
+    const targets = resolveAmrapRoundTargets(
+      appearance,
+      exercise.supportedMetrics,
+      partialRoundIndex,
+      alternativeKey,
+    )
     return [
       {
         rowKey: `${props.blockKey}:${partialRoundIndex}:${appearance.key}`,
@@ -212,7 +231,7 @@ async function save(row: (typeof rows.value)[number]) {
       id,
       blockKey: props.blockKey,
       plannedExerciseKey: row.appearance.key,
-      ...(status === 'performed' ? { actualExerciseKey: row.appearance.exerciseKey } : {}),
+      ...(status === 'performed' ? { actualExerciseKey: row.exercise.key } : {}),
       round: { kind: 'amrap' as const, roundIndex: row.roundIndex },
       status,
       ...(actualMetrics ? { actualMetrics } : {}),

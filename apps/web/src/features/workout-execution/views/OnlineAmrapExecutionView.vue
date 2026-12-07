@@ -11,12 +11,15 @@ import {
   recordWorkoutExecutionResult,
   resumeWorkoutExecution,
   transitionWorkoutExecutionAmrap,
+  updateWorkoutExecutionExerciseSelections,
 } from '../api/execution'
 import AmrapPartialRoundForm from '../components/AmrapPartialRoundForm.vue'
 import AmrapResultMetricsReview from '../components/AmrapResultMetricsReview.vue'
+import WorkoutExerciseSelectionPanel from '../components/WorkoutExerciseSelectionPanel.vue'
 import WorkoutExecutionSummary from '../components/WorkoutExecutionSummary.vue'
 import { metricPillColorClass } from '../../../shared/utils/metric-pill-presentation'
 import { invalidateTrainingPlanExecutionQueries } from '../execution-query-invalidation'
+import { plannedSelectionGroups } from '../exercise-selection'
 import { createOnlineAmrapFlow } from '../online-amrap-flow'
 import {
   firstIncompleteOnlineExecutionBlock,
@@ -38,11 +41,17 @@ const flow = createOnlineAmrapFlow(
     pause: pauseWorkoutExecution,
     resume: resumeWorkoutExecution,
     close: closeWorkoutExecution,
+    updateExerciseSelections: updateWorkoutExecutionExerciseSelections,
     onExecutionChanged: () => void invalidateTrainingPlanExecutionQueries(queryClient),
   },
   props.requestId,
   props.blockKey,
 )
+const selectionGroups = computed(() => {
+  const execution = flow.execution.value
+  const block = flow.block.value
+  return execution && block ? plannedSelectionGroups(execution, block.key, 1) : []
+})
 const nextBlock = computed(() => {
   const execution = flow.execution.value
   if (!execution) return null
@@ -57,6 +66,13 @@ async function continueToNextBlock() {
       onlineExecutionBlockLocation(execution, nextBlock.value, props.requestId, sessionName),
     )
 }
+
+async function confirmInitialSelections(
+  selections: Array<{ plannedExerciseKey: string; exerciseKey: string }>,
+) {
+  if (await flow.confirmSelections(selections)) await flow.start()
+}
+
 let displayInterval: number | undefined
 
 function updateOnline() {
@@ -136,7 +152,7 @@ onBeforeUnmount(() => {
         v-else-if="flow.execution.value && flow.block.value && !flow.isClosed.value"
         :class="flow.isRunning.value || flow.isFinished.value ? 'space-y-4 pt-1' : 'space-y-7 pt-2'"
       >
-        <header v-if="!flow.isFinished.value" class="text-center">
+        <header v-if="!flow.isFinished.value && !flow.needsInitialSelection.value" class="text-center">
           <h1
             class="font-semibold"
             :class="
@@ -151,6 +167,20 @@ onBeforeUnmount(() => {
             {{ flow.block.value.maxDurationSeconds }} segundos · tantas rondas como puedas
           </p>
         </header>
+
+        <WorkoutExerciseSelectionPanel
+          v-if="flow.needsInitialSelection.value && flow.block.value && flow.execution.value"
+          :execution-id="flow.execution.value.id"
+          block-name="AMRAP"
+          :groups="selectionGroups"
+          :saving="flow.isSavingSelection.value"
+          :error="Boolean(flow.selectionError.value)"
+          :error-message="flow.selectionError.value ?? undefined"
+          :subtitle="`${flow.block.value.maxDurationSeconds} segundos · ${flow.block.value.exercises.length} ejercicios por ronda`"
+          display-heading
+          button-label="Confirmar ejercicios e iniciar AMRAP"
+          @confirm="confirmInitialSelections"
+        />
 
         <section v-if="flow.isRunning.value" class="text-center" aria-label="Tiempo restante del AMRAP">
           <p
@@ -178,7 +208,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section
-          v-if="!flow.isFinished.value"
+          v-if="!flow.isFinished.value && !flow.needsInitialSelection.value"
           :aria-label="flow.isRunning.value ? 'Ejercicios de la ronda' : undefined"
           :aria-labelledby="!flow.isRunning.value ? 'amrap-round-title' : undefined"
         >
@@ -243,7 +273,7 @@ onBeforeUnmount(() => {
           {{ flow.errorMessage.value }}
         </p>
 
-        <template v-if="!flow.amrap.value">
+        <template v-if="!flow.amrap.value && !flow.needsInitialSelection.value">
           <button
             v-if="nextBlock"
             class="inline-flex min-h-14 w-full items-center justify-center rounded-lg bg-[var(--trakia-accent-action)] px-5 py-4 text-base font-semibold text-[var(--trakia-accent-action-foreground)] transition-colors hover:bg-[var(--trakia-accent-action-hover)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--trakia-focus)] disabled:cursor-not-allowed disabled:opacity-60"

@@ -86,13 +86,55 @@ test('el botón de información no comparte la acción de selección de la tarje
     new URL('../src/features/workout-execution/components/ExerciseMediaCard.vue', import.meta.url),
     'utf8',
   )
+  const panel = await readFile(
+    new URL(
+      '../src/features/workout-execution/components/WorkoutExerciseSelectionPanel.vue',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  const detail = await readFile(
+    new URL('../src/features/workout-execution/components/ExerciseMediaDetail.vue', import.meta.url),
+    'utf8',
+  )
   const select = card.indexOf('<button\n      class="exercise-media-card__select"')
   const info = card.indexOf('<button\n      class="exercise-media-card__info"')
   assert.ok(select >= 0 && info > select)
   assert.match(card.slice(select, info), /@click="emit\('select', exerciseKey\)"/)
-  assert.match(card.slice(info), /@click\.stop="emit\('info', exerciseKey\)"/)
+  assert.match(card.slice(info), /@click\.stop="openInfo"/)
+  assert.match(card, /emit\('info', \{ exerciseKey: props\.exerciseKey, trigger \}\)/)
   assert.match(card.slice(info), /width: 44px;/)
   assert.match(card.slice(info), /height: 44px;/)
+
+  const openInfo = panel.match(/async function openInfo\([\s\S]*?\n}/)?.[0]
+  const closeInfo = panel.match(/async function closeInfo\([\s\S]*?\n}/)?.[0]
+  assert.ok(openInfo)
+  assert.ok(closeInfo)
+  assert.match(openInfo, /infoTrigger\.value = input\.trigger/)
+  assert.match(openInfo, /infoExerciseKey\.value = input\.exerciseKey[\s\S]*await nextTick\(\)/)
+  assert.match(openInfo, /detail\.value\?\.scrollToHeader\(scrollBehavior\(\)\)/)
+  assert.doesNotMatch(openInfo, /localSelections|confirm\(|timer|start\(/i)
+  assert.match(
+    panel,
+    /window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches \? 'auto' : 'smooth'/,
+  )
+  assert.match(closeInfo, /infoExerciseKey\.value = null[\s\S]*await nextTick\(\)/)
+  assert.match(closeInfo, /trigger\.focus\(\{ preventScroll: true \}\)[\s\S]*trigger\.scrollIntoView/)
+  assert.doesNotMatch(closeInfo, /localSelections|confirm\(|timer|start\(/i)
+  assert.match(
+    detail,
+    /function scrollToHeader\(behavior: 'auto' \| 'smooth'\)[\s\S]*scrollIntoView\(\{ behavior, block: 'start' \}\)/,
+  )
+  assert.match(detail, /ref="detailHeader"/)
+})
+
+test('el panel multimedia reutilizable cubre fuerza, circuito fijo y AMRAP', async () => {
+  const views = await Promise.all(
+    ['OnlineStrengthExecutionView.vue', 'OnlineCircuitExecutionView.vue', 'OnlineAmrapExecutionView.vue'].map(
+      (file) => readFile(new URL(`../src/features/workout-execution/views/${file}`, import.meta.url), 'utf8'),
+    ),
+  )
+  for (const view of views) assert.match(view, /import WorkoutExerciseSelectionPanel from/)
 })
 
 test('la imagen conserva proporciones, cambia a icono de categoría ante error y no renderiza HTML externo', async () => {

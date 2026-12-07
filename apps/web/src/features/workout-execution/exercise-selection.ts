@@ -10,7 +10,12 @@ export function plannedSelectionGroups(
   contextIndex?: number,
 ): ExerciseSelectionGroup[] {
   const block = execution.snapshot.session.blocks.find(({ key }) => key === blockKey)
-  if (!block || (block.type !== 'sets' && !(block.type === 'circuit' && block.mode === 'rounds'))) return []
+  if (
+    !block ||
+    (block.type !== 'sets' &&
+      !(block.type === 'circuit' && (block.mode === 'rounds' || block.mode === 'amrap')))
+  )
+    return []
   return block.exercises.map((appearance) => {
     const current =
       execution.exerciseSelections?.find(
@@ -87,7 +92,6 @@ export function selectedExerciseKey(
   )
 }
 
-export function blockDisplayName(key: string, kind: 'sets' | 'circuit') {
-  if (kind === 'circuit') return 'Superserie'
+export function blockDisplayName(key: string) {
   return key.replace(/-/g, ' ').replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase())
 }

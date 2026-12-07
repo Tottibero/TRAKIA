@@ -256,8 +256,22 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
               mode: 'amrap',
               maxDurationSeconds: 90,
               exercises: [
-                { key: 'amrap-row', exerciseKey: rowKey, targets: { reps: 10 } },
-                { key: 'amrap-squat', exerciseKey: squatKey, targets: { reps: 12 } },
+                {
+                  key: 'amrap-row',
+                  exerciseKey: rowKey,
+                  targets: { reps: 10 },
+                  alternatives: [
+                    { key: 'amrap-row-squat', exerciseKey: squatKey, targetOverrides: { reps: 12 } },
+                  ],
+                },
+                {
+                  key: 'amrap-squat',
+                  exerciseKey: squatKey,
+                  targets: { reps: 12 },
+                  alternatives: [
+                    { key: 'amrap-squat-bench', exerciseKey: benchKey, targetOverrides: { reps: 10 } },
+                  ],
+                },
               ],
             },
           ],
@@ -1084,6 +1098,26 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
       body: JSON.stringify(amrapStart),
     })
     assert.equal(unauthenticatedAmrap.status, 401)
+    const amrapStartBeforeSelection = await fetch(amrapUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(amrapStart),
+    })
+    assert.equal(amrapStartBeforeSelection.status, 409)
+    const amrapSelectionsUrl = `${url}/workouts/executions/${amrapExecution.id}/exercise-selections`
+    const amrapSelectionResponse = await fetch(amrapSelectionsUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        blockKey: 'amrap',
+        selections: [
+          { plannedExerciseKey: 'amrap-row', exerciseKey: squatKey },
+          { plannedExerciseKey: 'amrap-squat', exerciseKey: benchKey },
+        ],
+      }),
+    })
+    assert.equal(amrapSelectionResponse.status, 200)
+    assert.equal((await amrapSelectionResponse.json()).exerciseSelections.length, 2)
     const amrapStartedResponse = await fetch(amrapUrl, {
       method: 'POST',
       headers,
@@ -1094,6 +1128,25 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
     assert.ok(amrapStarted.execution.amrap.startedAt)
     assert.equal(amrapStarted.execution.workStartedAt, amrapStarted.execution.amrap.startedAt)
     assert.equal(amrapStarted.execution.amrap.rounds.length, 0)
+    assert.deepEqual(
+      amrapStarted.execution.exerciseSelections.map(({ plannedExerciseKey, exerciseKey }) => [
+        plannedExerciseKey,
+        exerciseKey,
+      ]),
+      [
+        ['amrap-row', squatKey],
+        ['amrap-squat', benchKey],
+      ],
+    )
+    const amrapSelectionDuringRound = await fetch(amrapSelectionsUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        blockKey: 'amrap',
+        selections: [{ plannedExerciseKey: 'amrap-row', exerciseKey: rowKey }],
+      }),
+    })
+    assert.equal(amrapSelectionDuringRound.status, 409)
     assert.equal(
       (
         await fetch(amrapUrl, { method: 'POST', headers, body: JSON.stringify(amrapStart) }).then((r) =>
@@ -1126,6 +1179,15 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
       (r) => r.json(),
     )
     assert.equal(recoveredPausedAmrap.execution.execution.status, 'paused')
+    assert.deepEqual(
+      recoveredPausedAmrap.execution.execution.exerciseSelections.map(
+        ({ plannedExerciseKey, exerciseKey }) => [plannedExerciseKey, exerciseKey],
+      ),
+      [
+        ['amrap-row', squatKey],
+        ['amrap-squat', benchKey],
+      ],
+    )
     const amrapResume = await fetch(`${url}/workouts/executions/${amrapExecution.id}/resume`, {
       method: 'POST',
       headers,
@@ -1184,7 +1246,7 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
       id: randomUUID(),
       blockKey: 'amrap',
       plannedExerciseKey: 'amrap-row',
-      actualExerciseKey: rowKey,
+      actualExerciseKey: squatKey,
       round: { kind: 'amrap', roundIndex: 1 },
       status: 'performed',
       actualMetrics: { reps: 10, weightKg: 20, rpe: 7 },
@@ -1200,6 +1262,13 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
       weightKg: 20,
       rpe: 7,
     })
+    const incorrectAmrapExercise = { ...roundOneRow, id: randomUUID(), actualExerciseKey: rowKey }
+    const incorrectAmrapExerciseResponse = await fetch(amrapResultUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ result: incorrectAmrapExercise }),
+    })
+    assert.equal(incorrectAmrapExerciseResponse.status, 409)
     const firstRoundRowReplay = await fetch(amrapResultUrl, {
       method: 'POST',
       headers,
@@ -1223,7 +1292,7 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
       id: randomUUID(),
       blockKey: 'amrap',
       plannedExerciseKey: 'amrap-squat',
-      actualExerciseKey: squatKey,
+      actualExerciseKey: benchKey,
       round: { kind: 'amrap', roundIndex: 1 },
       status: 'performed',
       actualMetrics: { reps: 0, weightKg: 30, rpe: 9 },
@@ -1287,7 +1356,7 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
           id: randomUUID(),
           blockKey: 'amrap',
           plannedExerciseKey: 'amrap-row',
-          actualExerciseKey: rowKey,
+          actualExerciseKey: squatKey,
           round: { kind: 'amrap', roundIndex: 3 },
           status: 'performed',
           actualMetrics: { reps: 4 },

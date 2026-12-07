@@ -29,6 +29,18 @@
         "files": ["docs/design/hc-09-04-propuesta.html"],
         "createdAt": "2026-11-26T17:51:43.442Z",
         "reason": "Agent: preserves the existing workout timer scale, equivalent to the production text-7xl timer"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(53, 61, 70)",
+        "createdAt": "2026-12-06T22:27:43.491Z",
+        "reason": "Agent: detector reports the computed color-mix output for the DESIGN.md 18% repetitions tint on raised charcoal"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(48, 67, 71)",
+        "createdAt": "2026-12-06T22:27:43.508Z",
+        "reason": "Agent: detector reports the computed color-mix output for the DESIGN.md 18% weight tint on raised charcoal"
       }
     ]
   }

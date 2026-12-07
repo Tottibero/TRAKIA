@@ -11,8 +11,11 @@ import {
   type WorkoutExecutionPauseResponse,
   type WorkoutExecutionResultRequest,
   type WorkoutExecutionResultResponse,
+  type WorkoutExecutionExerciseSelectionsRequest,
+  type WorkoutExecutionExerciseSelectionsResponse,
 } from '@trakia/contracts'
 import { resolveAmrapRoundTargets } from './amrap-round-targets.ts'
+import { blockHasAlternatives, blockSelectionConfirmed, selectedExerciseKey } from './exercise-selection.ts'
 
 export function onlineAmrapExecutionLocation(executionId: string, requestId?: string, blockKey?: string) {
   return {
@@ -35,6 +38,10 @@ export function createOnlineAmrapFlow(
     pause: (id: string) => Promise<WorkoutExecutionPauseResponse>
     resume: (id: string, input: { pauseStartedAt: string }) => Promise<WorkoutExecutionPauseResponse>
     close: (id: string, input?: WorkoutExecutionCloseRequest) => Promise<WorkoutExecutionCloseResponse>
+    updateExerciseSelections?: (
+      id: string,
+      input: WorkoutExecutionExerciseSelectionsRequest,
+    ) => Promise<WorkoutExecutionExerciseSelectionsResponse>
     onExecutionChanged?: () => void
     createResultId?: () => string
   },
@@ -47,12 +54,14 @@ export function createOnlineAmrapFlow(
   const isPausing = ref(false)
   const isClosing = ref(false)
   const isSavingPartial = ref(false)
+  const isSavingSelection = ref(false)
   const hasPendingResults = ref(false)
   const hasPendingPartialResults = ref(false)
   const isOnline = ref(typeof navigator === 'undefined' ? false : Boolean(navigator.onLine))
   const errorMessage = ref<string | null>(null)
   const clockNow = ref(Date.now())
   const partialError = ref<string | null>(null)
+  const selectionError = ref<string | null>(null)
   const partialResultIds = new Map<string, string>()
   let transitionInFlight = false
   let deadline: number | undefined
@@ -75,11 +84,16 @@ export function createOnlineAmrapFlow(
     const currentBlock = block.value
     if (!exec || !currentBlock) return []
     return currentBlock.exercises.map((appearance) => {
-      const exercise = exec.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)!
+      const actualExerciseKey = selectedExerciseKey(exec, currentBlock.key, appearance)
+      const exercise = exec.snapshot.exercises.find(({ key }) => key === actualExerciseKey)!
+      const alternativeKey = appearance.alternatives?.find(
+        ({ exerciseKey }) => exerciseKey === actualExerciseKey,
+      )?.key
       const targets = resolveAmrapRoundTargets(
         appearance,
         exercise.supportedMetrics,
         (amrap.value?.rounds.length ?? 0) + 1,
+        alternativeKey,
       )
       const partialResult = exec.results.find(
         (result): result is CircuitResult =>
@@ -91,6 +105,17 @@ export function createOnlineAmrapFlow(
       )
       return { appearance, exercise, targets, partialResult }
     })
+  })
+  const needsInitialSelection = computed(() => {
+    const exec = execution.value
+    const currentBlock = block.value
+    return Boolean(
+      exec &&
+      currentBlock &&
+      !amrap.value &&
+      blockHasAlternatives(exec, currentBlock.key) &&
+      !blockSelectionConfirmed(exec, currentBlock.key),
+    )
   })
   const activeSeconds = computed(() => {
     const state = amrap.value
@@ -116,6 +141,7 @@ export function createOnlineAmrapFlow(
     Boolean(
       block.value &&
       !amrap.value &&
+      !needsInitialSelection.value &&
       execution.value?.status === 'in_progress' &&
       isOnline.value &&
       !isBusy.value,
@@ -170,6 +196,38 @@ export function createOnlineAmrapFlow(
     const currentBlock = block.value
     if (!currentBlock || !canStart.value) return
     await perform({ blockKey: currentBlock.key, action: 'start' })
+  }
+
+  async function confirmSelections(selections: WorkoutExecutionExerciseSelectionsRequest['selections']) {
+    const exec = execution.value
+    const currentBlock = block.value
+    if (
+      !exec ||
+      !currentBlock ||
+      amrap.value ||
+      !dependencies.updateExerciseSelections ||
+      isSavingSelection.value ||
+      !isOnline.value
+    )
+      return false
+    isSavingSelection.value = true
+    selectionError.value = null
+    try {
+      const response = await dependencies.updateExerciseSelections(exec.id, {
+        blockKey: currentBlock.key,
+        selections,
+      })
+      if (response.executionId !== exec.id || response.blockKey !== currentBlock.key)
+        throw new Error('Selection confirmation mismatch')
+      execution.value = { ...exec, exerciseSelections: response.exerciseSelections }
+      dependencies.onExecutionChanged?.()
+      return true
+    } catch {
+      selectionError.value = 'No se confirmaron los ejercicios. Vuelve a intentarlo.'
+      return false
+    } finally {
+      isSavingSelection.value = false
+    }
   }
 
   async function completeRound() {
@@ -241,7 +299,7 @@ export function createOnlineAmrapFlow(
             type: 'circuit',
             blockKey: currentBlock.key,
             plannedExerciseKey: appearance.key,
-            actualExerciseKey: appearance.exerciseKey,
+            actualExerciseKey: selectedExerciseKey(exec, currentBlock.key, appearance),
             round: { kind: 'amrap', roundIndex },
             status: 'performed',
             ...(entry.actualMetrics ? { actualMetrics: entry.actualMetrics } : {}),
@@ -340,9 +398,11 @@ export function createOnlineAmrapFlow(
     isPausing,
     isClosing,
     isSavingPartial,
+    isSavingSelection,
     isOnline,
     errorMessage,
     partialError,
+    selectionError,
     isPaused,
     isClosed,
     isFinished,
@@ -350,6 +410,7 @@ export function createOnlineAmrapFlow(
     isEarlyFinish,
     isRunning,
     canStart,
+    needsInitialSelection,
     canCompleteRound,
     canClose,
     canFinish,
@@ -359,6 +420,7 @@ export function createOnlineAmrapFlow(
     tick,
     recover,
     start,
+    confirmSelections,
     completeRound,
     finish,
     savePartial,

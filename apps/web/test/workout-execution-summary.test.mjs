@@ -86,7 +86,9 @@ test('online modality completion offers the next planned block before closing th
 })
 
 test('AMRAP start screen uses the TRAKIA CTA and wraps metric targets as colored pills', () => {
-  const startAction = amrapView.match(/<template v-if="!flow\.amrap\.value">([\s\S]*?)<\/template>/)?.[1]
+  const startAction = amrapView.match(
+    /<template v-if="!flow\.amrap\.value && !flow\.needsInitialSelection\.value">([\s\S]*?)<\/template>/,
+  )?.[1]
   assert.ok(startAction)
   assert.match(startAction, /Iniciar AMRAP/)
   assert.match(startAction, /min-h-14/)
@@ -103,6 +105,19 @@ test('AMRAP start screen uses the TRAKIA CTA and wraps metric targets as colored
   assert.match(amrapView, /if \(metric === 'rpe'\) return `RPE \$\{value\}`/)
   assert.match(amrapView, /amrap-target-pill--time[\s\S]*?var\(--trakia-warning\)/)
   assert.match(amrapView, /amrap-target-pill--distance[\s\S]*?var\(--trakia-info\)/)
+})
+
+test('AMRAP jointly confirms all initial exercise choices before starting and reuses media cards', () => {
+  assert.match(amrapView, /import WorkoutExerciseSelectionPanel from .*WorkoutExerciseSelectionPanel\.vue/)
+  assert.match(amrapView, /updateExerciseSelections: updateWorkoutExecutionExerciseSelections/)
+  assert.match(amrapView, /plannedSelectionGroups\(execution, block\.key, 1\)/)
+  assert.match(
+    amrapView,
+    /v-if="flow\.needsInitialSelection\.value && flow\.block\.value && flow\.execution\.value"[\s\S]*?@confirm="confirmInitialSelections"/,
+  )
+  assert.match(amrapView, /if \(await flow\.confirmSelections\(selections\)\) await flow\.start\(\)/)
+  assert.match(amrapView, /button-label="Confirmar ejercicios e iniciar AMRAP"/)
+  assert.match(amrapView, /v-if="!flow\.isFinished\.value && !flow\.needsInitialSelection\.value"/)
 })
 
 test('running AMRAP is compact and presents timer, real rounds, ordered exercises and state actions', () => {
@@ -150,8 +165,11 @@ test('running AMRAP is compact and presents timer, real rounds, ordered exercise
 })
 
 test('finished AMRAP hides planning content and shows only actual finish totals and available result groups', () => {
-  assert.match(amrapView, /<header v-if="!flow\.isFinished\.value"/)
-  assert.match(amrapView, /<section\n\s+v-if="!flow\.isFinished\.value"[\s\S]*?Ejercicios de cada ronda/)
+  assert.match(amrapView, /<header v-if="!flow\.isFinished\.value && !flow\.needsInitialSelection\.value"/)
+  assert.match(
+    amrapView,
+    /<section\n\s+v-if="!flow\.isFinished\.value && !flow\.needsInitialSelection\.value"[\s\S]*?Ejercicios de cada ronda/,
+  )
   assert.match(amrapView, /flow\.isExpired\.value \? 'Tiempo agotado' : 'AMRAP finalizado'/)
   assert.match(amrapView, /finishedRoundCount === 1 \? 'ronda completa' : 'rondas completas'/)
   assert.match(amrapView, /finishedActiveSeconds !== undefined/)
@@ -179,7 +197,7 @@ test('finished AMRAP hides planning content and shows only actual finish totals 
   assert.match(amrapResultsReviewView, /inputValue\(row, field\)/)
   assert.match(
     amrapResultsReviewView,
-    /resolveAmrapRoundTargets\(appearance, exercise\.supportedMetrics, round\.roundIndex\)/,
+    /result\?\.actualExerciseKey \?\? selectedExerciseKey\([\s\S]*?resolveAmrapRoundTargets\([\s\S]*?alternativeKey/,
   )
   assert.match(
     amrapResultsReviewView,
@@ -202,7 +220,7 @@ test('partial AMRAP form prefills editable metrics by round without duplicate ta
   assert.match(amrapPartialRoundView, /@change="toggle\(row\.appearance\.key/)
   assert.match(
     amrapPartialRoundView,
-    /resolveAmrapRoundTargets\(appearance, exercise\.supportedMetrics, props\.roundIndex\)/,
+    /selectedExerciseKey\(props\.execution, props\.blockKey, appearance\)[\s\S]*?resolveAmrapRoundTargets\([\s\S]*?alternativeKey/,
   )
   assert.match(amrapPartialRoundView, /metric: 'reps'/)
   assert.match(amrapPartialRoundView, /actualMetricInputConstraints\(field\.key, \{ allowZeroReps: true \}\)/)

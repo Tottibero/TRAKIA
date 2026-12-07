@@ -398,6 +398,7 @@ test('recovery keeps a saved result and recoverable draft ahead of planned targe
 
 test('circuit view uses semantic target pills, hides internal identifiers, and gates the result form', () => {
   assert.match(circuitView, /onlineCircuitModalityLabel\(flow\.entries\.value\.length\)/)
+  assert.match(circuitView, /:block-name="modalityLabel"/)
   assert.match(circuitView, /Ronda \{\{ flow\.roundIndex\.value \}\} de/)
   assert.match(exerciseList, /metricPillColorClass\(target\.metric\)/)
   assert.match(circuitView, /v-if="resultStage"/)

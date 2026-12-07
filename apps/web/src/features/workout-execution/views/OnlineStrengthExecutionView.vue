@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
       <WorkoutExerciseSelectionPanel
         v-if="needsInitialSelection || showExerciseSelector"
         :execution-id="props.executionId"
-        :block-name="blockDisplayName(selectionBlock!.key, 'sets')"
+        :block-name="blockDisplayName(selectionBlock!.key)"
         :groups="selectionGroups"
         :saving="isSavingSelection"
         :error="selectionError"

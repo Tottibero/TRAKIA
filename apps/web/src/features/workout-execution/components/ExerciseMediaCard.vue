@@ -8,6 +8,13 @@ import { computed } from 'vue'
 import { resolveExerciseMedia } from '../exercise-media.js'
 import ExerciseMediaImage from './ExerciseMediaImage.vue'
 
+export type ExerciseMediaInfoTrigger = {
+  tagName: string
+  isConnected: boolean
+  focus: (options: { preventScroll: true }) => void
+  scrollIntoView: (options: { behavior: 'auto' | 'smooth'; block: 'center' }) => void
+}
+
 const props = withDefaults(
   defineProps<{
     exerciseKey: string
@@ -32,7 +39,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   select: [exerciseKey: string]
-  info: [exerciseKey: string]
+  info: [input: { exerciseKey: string; trigger: ExerciseMediaInfoTrigger }]
 }>()
 
 const media = computed(() => resolveExerciseMedia(props.enrichment, props.externalReferences))
@@ -40,6 +47,11 @@ const cardLabel = computed(
   () =>
     `${props.selected ? 'Seleccionado: ' : 'Seleccionar '}${props.name}${props.primary ? ', principal' : ''}`,
 )
+
+function openInfo(event: { currentTarget: unknown }) {
+  const trigger = event.currentTarget as ExerciseMediaInfoTrigger
+  if (trigger.tagName === 'BUTTON') emit('info', { exerciseKey: props.exerciseKey, trigger })
+}
 </script>
 
 <template>
@@ -80,7 +92,7 @@ const cardLabel = computed(
       class="exercise-media-card__info"
       type="button"
       :aria-label="`Información multimedia de ${name}`"
-      @click.stop="emit('info', exerciseKey)"
+      @click.stop="openInfo"
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
