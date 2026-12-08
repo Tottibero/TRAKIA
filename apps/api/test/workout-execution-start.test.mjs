@@ -682,7 +682,7 @@ test('AMRAP requires every appearance to be confirmed before start and locks cho
       },
     ],
   }
-  const { rows, service } = createHarness({ plannedSession: amrapSession })
+  const { rows, service, calls } = createHarness({ plannedSession: amrapSession })
   const started = await startAndBegin(service)
   const start = { blockKey: 'amrap', action: 'start' }
   await assert.rejects(
@@ -707,13 +707,64 @@ test('AMRAP requires every appearance to be confirmed before start and locks cho
     }),
     WorkoutExecutionResultConflictError,
   )
+  const savesBeforeRound = calls.filter((call) => call === 'save').length
+  const round = { blockKey: 'amrap', action: 'completeRound', roundIndex: 1 }
+  const confirmed = await service.transitionAmrap(userId, started.execution.id, round)
+  assert.equal(confirmed.execution.amrap.rounds.length, 1)
+  assert.equal(confirmed.execution.results.length, 2)
+  assert.deepEqual(
+    confirmed.execution.results.map(({ plannedExerciseKey, actualExerciseKey, actualMetrics }) => ({
+      plannedExerciseKey,
+      actualExerciseKey,
+      actualMetrics,
+    })),
+    [
+      { plannedExerciseKey: 'row', actualExerciseKey: 'cable-row', actualMetrics: undefined },
+      { plannedExerciseKey: 'squat', actualExerciseKey: 'goblet-squat', actualMetrics: undefined },
+    ],
+  )
+  assert.equal(calls.filter((call) => call === 'save').length, savesBeforeRound + 1)
+  const replay = await service.transitionAmrap(userId, started.execution.id, round)
+  assert.equal(replay.replayed, true)
+  assert.equal(rows[0].results.length, 2)
+  assert.equal(calls.filter((call) => call === 'save').length, savesBeforeRound + 1)
+
+  // Recover a complete round persisted by an older client without its result rows.
+  const timerBeforeReconciliation = structuredClone(rows[0].amrap)
+  rows[0].results.pop()
+  const recoveredRound = await service.transitionAmrap(userId, started.execution.id, {
+    blockKey: 'amrap',
+    action: 'saveFinalRound',
+    roundIndex: 1,
+    performedExerciseKeys: ['row', 'squat'],
+  })
+  assert.equal(recoveredRound.execution.amrap.rounds.length, 1)
+  assert.equal(recoveredRound.execution.results.length, 2)
+  assert.equal(recoveredRound.execution.results.at(-1).actualMetrics, undefined)
+  assert.deepEqual(recoveredRound.execution.amrap, timerBeforeReconciliation)
+  assert.equal(
+    (
+      await service.transitionAmrap(userId, started.execution.id, {
+        blockKey: 'amrap',
+        action: 'saveFinalRound',
+        roundIndex: 1,
+        performedExerciseKeys: ['row', 'squat'],
+      })
+    ).replayed,
+    true,
+  )
+  await assert.rejects(
+    service.transitionAmrap('another-owner', started.execution.id, round),
+    WorkoutExecutionSessionNotFoundError,
+  )
   rows[0].amrap.startedAt = '2026-11-16T09:59:50.000Z'
   await service.transitionAmrap(userId, started.execution.id, { blockKey: 'amrap', action: 'finish' })
+  const confirmedRow = rows[0].results.find(({ plannedExerciseKey }) => plannedExerciseKey === 'row')
   await assert.rejects(
     service.recordResult(userId, started.execution.id, {
       result: {
         type: 'circuit',
-        id: randomUUID(),
+        id: confirmedRow.id,
         blockKey: 'amrap',
         plannedExerciseKey: 'row',
         actualExerciseKey: 'row',
@@ -727,7 +778,7 @@ test('AMRAP requires every appearance to be confirmed before start and locks cho
   const result = await service.recordResult(userId, started.execution.id, {
     result: {
       type: 'circuit',
-      id: randomUUID(),
+      id: confirmedRow.id,
       blockKey: 'amrap',
       plannedExerciseKey: 'row',
       actualExerciseKey: 'cable-row',
@@ -737,11 +788,48 @@ test('AMRAP requires every appearance to be confirmed before start and locks cho
     },
   })
   assert.equal(result.result.actualExerciseKey, 'cable-row')
+  assert.deepEqual(result.result.actualMetrics, { reps: 8 })
+  const partialRoundInput = {
+    blockKey: 'amrap',
+    action: 'saveFinalRound',
+    roundIndex: 2,
+    performedExerciseKeys: ['row'],
+  }
+  const partial = await service.transitionAmrap(userId, started.execution.id, partialRoundInput)
+  assert.equal(partial.execution.amrap.rounds.length, 1)
+  assert.equal(
+    partial.execution.results.filter(({ round }) => round.kind === 'amrap' && round.roundIndex === 2).length,
+    1,
+  )
+  assert.equal(partial.execution.results.at(-1).actualMetrics, undefined)
+  const partialReplay = await service.transitionAmrap(userId, started.execution.id, partialRoundInput)
+  assert.equal(partialReplay.replayed, true)
+  assert.equal(rows[0].results.length, 3)
+  const fullFinalRound = await service.transitionAmrap(userId, started.execution.id, {
+    ...partialRoundInput,
+    performedExerciseKeys: ['row', 'squat'],
+  })
+  assert.equal(fullFinalRound.execution.amrap.rounds.length, 2)
+  assert.equal(
+    fullFinalRound.execution.results.filter(({ round }) => round.kind === 'amrap' && round.roundIndex === 2)
+      .length,
+    2,
+  )
+  assert.ok(
+    fullFinalRound.execution.results
+      .filter(({ round }) => round.kind === 'amrap' && round.roundIndex === 2)
+      .every(({ actualMetrics }) => actualMetrics === undefined),
+  )
+  const fullReplay = await service.transitionAmrap(userId, started.execution.id, {
+    ...partialRoundInput,
+    performedExerciseKeys: ['row', 'squat'],
+  })
+  assert.equal(fullReplay.replayed, true)
   await assert.rejects(
     service.recordResult(userId, started.execution.id, {
       result: {
         type: 'circuit',
-        id: randomUUID(),
+        id: rows[0].results.find(({ plannedExerciseKey }) => plannedExerciseKey === 'squat').id,
         blockKey: 'amrap',
         plannedExerciseKey: 'squat',
         actualExerciseKey: 'goblet-squat',

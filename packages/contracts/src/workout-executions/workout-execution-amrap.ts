@@ -12,6 +12,23 @@ export const WorkoutExecutionAmrapRequestSchema = z.discriminatedUnion('action',
       roundIndex: z.number().int().positive(),
     })
     .strict(),
+  z
+    .object({
+      blockKey: StableKeySchema,
+      action: z.literal('saveFinalRound'),
+      roundIndex: z.number().int().positive(),
+      performedExerciseKeys: z.array(StableKeySchema).min(1),
+    })
+    .strict()
+    .superRefine(({ performedExerciseKeys }, context) => {
+      if (new Set(performedExerciseKeys).size !== performedExerciseKeys.length) {
+        context.addIssue({
+          code: 'custom',
+          path: ['performedExerciseKeys'],
+          message: 'Final AMRAP exercise selections must be unique',
+        })
+      }
+    }),
   z.object({ blockKey: StableKeySchema, action: z.literal('finish') }).strict(),
 ])
 export type WorkoutExecutionAmrapRequest = z.infer<typeof WorkoutExecutionAmrapRequestSchema>

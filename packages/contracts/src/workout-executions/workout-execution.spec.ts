@@ -195,7 +195,7 @@ describe('WorkoutExecutionSchema', () => {
     ).toBe(true)
   })
 
-  it('validates persisted AMRAP rounds and defers exercise results until the session closes', () => {
+  it('validates persisted AMRAP rounds with exercise results while the session is open', () => {
     const amrap = {
       blockKey: 'amrap',
       startedAt: '2026-11-13T09:00:00Z',
@@ -226,6 +226,14 @@ describe('WorkoutExecutionSchema', () => {
       status: 'performed',
       actualMetrics: { reps: 4 },
     }
+    expect(
+      WorkoutExecutionSchema.safeParse(
+        execution({
+          amrap: { blockKey: 'amrap', startedAt: amrap.startedAt, rounds: [amrap.rounds[0]] },
+          results: results.slice(0, 2),
+        }),
+      ).success,
+    ).toBe(true)
     expect(
       WorkoutExecutionSchema.safeParse(execution({ amrap, results: [...results, partial] })).success,
     ).toBe(true)

@@ -558,11 +558,10 @@ export const WorkoutExecutionSchema = z
       }
       execution.results.forEach((result, index) => {
         if (result.type !== 'circuit' || result.round.kind !== 'amrap') return
-        if (
-          result.blockKey !== amrap.blockKey ||
-          !amrap.finishedAt ||
-          result.round.roundIndex > amrap.rounds.length + (amrap.finishedAt ? 1 : 0)
-        ) {
+        const isCompletedRound = result.round.roundIndex <= amrap.rounds.length
+        const isFinalPartialRound =
+          Boolean(amrap.finishedAt) && result.round.roundIndex === amrap.rounds.length + 1
+        if (result.blockKey !== amrap.blockKey || (!isCompletedRound && !isFinalPartialRound)) {
           addIssue(
             context,
             ['results', index, 'round'],

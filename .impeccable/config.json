@@ -41,6 +41,13 @@
         "value": "rgb(48, 67, 71)",
         "createdAt": "2026-12-06T22:27:43.508Z",
         "reason": "Agent: detector reports the computed color-mix output for the DESIGN.md 18% weight tint on raised charcoal"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "68px",
+        "files": ["docs/design/hc-09-05b-propuesta.html"],
+        "createdAt": "2026-12-07T15:03:17.942Z",
+        "reason": "User confirmed the 68px timer exception for this proposal; its size is equivalent to the existing text-7xl/text-8xl AMRAP timer."
       }
     ]
   }

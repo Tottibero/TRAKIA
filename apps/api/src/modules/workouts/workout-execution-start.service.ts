@@ -459,6 +459,12 @@ export class WorkoutExecutionStartService {
 
       const amrap = record.amrap
       if (!amrap || amrap.blockKey !== input.blockKey) throw new WorkoutExecutionAmrapConflictError()
+      if (input.action === 'saveFinalRound') {
+        const isConfirmedRound = amrap.rounds.some(({ roundIndex }) => roundIndex === input.roundIndex)
+        if (record.status !== 'in_progress' || (!amrap.finishedAt && !isConfirmedRound))
+          throw new WorkoutExecutionAmrapConflictError()
+        return saveFinalAmrapRound(record, block, input, repository)
+      }
       if (amrap.finishedAt) return { execution: toExecution(record), replayed: true }
       if (record.status === 'paused' && input.action !== 'finish')
         throw new WorkoutExecutionAmrapConflictError()
@@ -494,10 +500,12 @@ export class WorkoutExecutionStartService {
       const existingRound = amrap.rounds.find(({ roundIndex }) => roundIndex === input.roundIndex)
       if (existingRound) return { execution: toExecution(record), replayed: true }
       if (input.roundIndex !== amrap.rounds.length + 1) throw new WorkoutExecutionAmrapConflictError()
+      const results = addPerformedAmrapResults(record, block, input.roundIndex, record.results ?? [])
       record.amrap = {
         ...amrap,
         rounds: [...amrap.rounds, { roundIndex: input.roundIndex, finishedAt: now.toISOString() }],
       }
+      record.results = results
       WorkoutExecutionSchema.parse(toExecution(record))
       await repository.save(record)
       return { execution: toExecution(record), replayed: false }
@@ -1803,6 +1811,129 @@ function plannedFixedCircuit(snapshot: WorkoutExecutionSnapshot | null, blockKey
     (candidate) => candidate.type === 'circuit' && candidate.mode === 'rounds' && candidate.key === blockKey,
   )
   return block?.type === 'circuit' && block.mode === 'rounds' ? block : null
+}
+
+function saveFinalAmrapRound(
+  record: WorkoutExecutionRecord,
+  block: Extract<PlannedBlock, { type: 'circuit'; mode: 'amrap' }>,
+  input: Extract<WorkoutExecutionAmrapRequest, { action: 'saveFinalRound' }>,
+  repository: Repository<WorkoutExecutionRecord>,
+): Promise<WorkoutExecutionAmrapResponse> {
+  const amrap = record.amrap!
+  const finishedAt = amrap.finishedAt
+  const plannedKeys = new Set(block.exercises.map(({ key }) => key))
+  const selectedKeys = new Set(input.performedExerciseKeys)
+  if ([...selectedKeys].some((key) => !plannedKeys.has(key))) throw new WorkoutExecutionResultInvalidError()
+
+  const existingRound = amrap.rounds.some(({ roundIndex }) => roundIndex === input.roundIndex)
+  if (!finishedAt && !existingRound) throw new WorkoutExecutionAmrapConflictError()
+  if (!existingRound && input.roundIndex !== amrap.rounds.length + 1)
+    throw new WorkoutExecutionAmrapConflictError()
+  const isCompleteRound = selectedKeys.size === block.exercises.length
+  if (isCompleteRound && block.exercises.some(({ key }) => !selectedKeys.has(key)))
+    throw new WorkoutExecutionResultInvalidError()
+  if (existingRound && !isCompleteRound) throw new WorkoutExecutionAmrapConflictError()
+
+  const previousResults = record.results ?? []
+  const existingFinalResults = previousResults.filter(
+    (result): result is Extract<WorkoutResult, { type: 'circuit' }> =>
+      result.type === 'circuit' &&
+      result.blockKey === block.key &&
+      result.round.kind === 'amrap' &&
+      result.round.roundIndex === input.roundIndex,
+  )
+  if (
+    existingFinalResults.some(
+      (result) => result.status === 'performed' && !selectedKeys.has(result.plannedExerciseKey),
+    )
+  )
+    throw new WorkoutExecutionAmrapConflictError()
+
+  let results = previousResults
+  for (const appearance of block.exercises) {
+    if (!selectedKeys.has(appearance.key)) continue
+    const actualExerciseKey = selectedExerciseKey(record, block.key, appearance.key)
+    const existing = existingFinalResults.find((result) => result.plannedExerciseKey === appearance.key)
+    if (existing) {
+      if (
+        existing.type !== 'circuit' ||
+        existing.status !== 'performed' ||
+        existing.actualExerciseKey !== actualExerciseKey
+      )
+        throw new WorkoutExecutionAmrapConflictError()
+      continue
+    }
+    results = [
+      ...results,
+      {
+        type: 'circuit',
+        id: randomUUID(),
+        blockKey: block.key,
+        plannedExerciseKey: appearance.key,
+        actualExerciseKey,
+        round: { kind: 'amrap', roundIndex: input.roundIndex },
+        status: 'performed',
+      },
+    ]
+  }
+
+  const nextAmrap =
+    isCompleteRound && !existingRound
+      ? {
+          ...amrap,
+          rounds: [...amrap.rounds, { roundIndex: input.roundIndex, finishedAt: finishedAt! }],
+        }
+      : amrap
+  const replayed = results.length === previousResults.length && nextAmrap === amrap
+  if (replayed) return Promise.resolve({ execution: toExecution(record), replayed: true })
+
+  try {
+    WorkoutExecutionSchema.parse({ ...toExecution(record), amrap: nextAmrap, results })
+  } catch {
+    throw new WorkoutExecutionResultInvalidError()
+  }
+  record.amrap = nextAmrap
+  record.results = results
+  return repository.save(record).then(() => ({ execution: toExecution(record), replayed: false }))
+}
+
+function addPerformedAmrapResults(
+  record: WorkoutExecutionRecord,
+  block: Extract<PlannedBlock, { type: 'circuit'; mode: 'amrap' }>,
+  roundIndex: number,
+  currentResults: WorkoutResult[],
+): WorkoutResult[] {
+  const results = [...currentResults]
+  for (const appearance of block.exercises) {
+    const actualExerciseKey = selectedExerciseKey(record, block.key, appearance.key)
+    const existing = results.find(
+      (result) =>
+        result.type === 'circuit' &&
+        result.blockKey === block.key &&
+        result.plannedExerciseKey === appearance.key &&
+        result.round.kind === 'amrap' &&
+        result.round.roundIndex === roundIndex,
+    )
+    if (existing) {
+      if (
+        existing.type !== 'circuit' ||
+        existing.status !== 'performed' ||
+        existing.actualExerciseKey !== actualExerciseKey
+      )
+        throw new WorkoutExecutionAmrapConflictError()
+      continue
+    }
+    results.push({
+      type: 'circuit',
+      id: randomUUID(),
+      blockKey: block.key,
+      plannedExerciseKey: appearance.key,
+      actualExerciseKey,
+      round: { kind: 'amrap', roundIndex },
+      status: 'performed',
+    })
+  }
+  return results
 }
 
 function plannedAmrapCircuit(snapshot: WorkoutExecutionSnapshot | null, blockKey: string) {

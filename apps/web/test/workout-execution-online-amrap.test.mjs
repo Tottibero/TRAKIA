@@ -6,29 +6,114 @@ import {
   onlineAmrapExecutionLocation,
 } from '../src/features/workout-execution/online-amrap-flow.ts'
 import {
-  amrapMetricInputValue,
+  actualAmrapMetricsFromDraft,
   getAmrapMetricFields,
-  proposedAmrapMetrics,
+  initializeAmrapMetricDrafts,
+  saveAmrapMetricDrafts,
 } from '../src/features/workout-execution/amrap-result-review.js'
 
 const executionId = 'e48c2712-a858-4aa2-a115-617518b22dd5'
 
-test('planned targets are explicit proposals and do not create confirmed exercise results', () => {
+test('planned targets stay review context and do not create confirmed exercise results', () => {
   const fields = getAmrapMetricFields(['reps', 'weight', 'rpe'], { reps: 10, weight: 20, rpe: 8 })
-  const proposals = proposedAmrapMetrics(fields)
   const testFlow = harness({})
 
-  assert.deepEqual(proposals, { reps: 10, weightKg: 20, rpe: 8 })
+  assert.deepEqual(
+    fields.map(({ target }) => target),
+    [10, 20, 8],
+  )
   assert.equal(testFlow.flow.execution.value, null)
   assert.equal(testFlow.writes.length, 0)
 })
 
-test('AMRAP metric inputs prioritize edits and confirmed values, preserve zero, and leave missing targets empty', () => {
-  assert.equal(amrapMetricInputValue('0', 7, 12), '0')
-  assert.equal(amrapMetricInputValue(undefined, 0, 12), '0')
-  assert.equal(amrapMetricInputValue('', undefined, 12), '')
-  assert.equal(amrapMetricInputValue(undefined, undefined, 12), '12')
-  assert.equal(amrapMetricInputValue(undefined, undefined, undefined), '')
+test('AMRAP metric drafts start from targets and saved values without writing actual metrics', () => {
+  const fields = getAmrapMetricFields(['reps', 'weight'], { reps: 12, weight: 40 })
+  const rows = [
+    {
+      rowKey: 'amrap:1:row',
+      fields,
+      result: { status: 'performed', actualMetrics: undefined },
+    },
+    {
+      rowKey: 'amrap:2:row',
+      fields,
+      result: { status: 'performed', actualMetrics: { weightKg: 35 } },
+    },
+  ]
+  const drafts = {}
+
+  initializeAmrapMetricDrafts(rows, drafts)
+
+  assert.deepEqual(drafts, {
+    'amrap:1:row': { reps: '12', weightKg: '40' },
+    'amrap:2:row': { reps: '12', weightKg: '35' },
+  })
+  assert.equal(rows[0].result.actualMetrics, undefined)
+  assert.deepEqual(actualAmrapMetricsFromDraft(drafts['amrap:1:row'], fields), {
+    reps: 12,
+    weightKg: 40,
+  })
+  assert.throws(() => actualAmrapMetricsFromDraft({ reps: '12.5' }, fields), /repeticiones/)
+})
+
+test('one AMRAP metric submission saves all edited rounds and retries only unsaved rows', async () => {
+  const fields = getAmrapMetricFields(['reps', 'weight'], { reps: 12, weight: 40 })
+  const rows = [1, 2].map((roundIndex) => ({
+    rowKey: `amrap:${roundIndex}:row`,
+    roundIndex,
+    fields,
+    appearance: { key: 'row' },
+    exercise: { key: 'movement-row' },
+    result: {
+      type: 'circuit',
+      id: `result-${roundIndex}`,
+      blockKey: 'amrap',
+      plannedExerciseKey: 'row',
+      actualExerciseKey: 'movement-row',
+      round: { kind: 'amrap', roundIndex },
+      status: 'performed',
+    },
+  }))
+  const drafts = {}
+  initializeAmrapMetricDrafts(rows, drafts)
+  drafts['amrap:1:row'].weightKg = '42.5'
+  const calls = []
+  let shouldFailSecond = true
+
+  const save = () =>
+    saveAmrapMetricDrafts({
+      rows,
+      drafts,
+      saveResult: async (row, actualMetrics) => {
+        calls.push({ id: row.result.id, actualMetrics })
+        if (row.rowKey === 'amrap:2:row' && shouldFailSecond) {
+          shouldFailSecond = false
+          throw new Error('network')
+        }
+        return { result: { ...row.result, actualMetrics } }
+      },
+      onResult: (result, row) => {
+        row.result = result
+        drafts[row.rowKey] = {
+          reps: String(result.actualMetrics?.reps ?? ''),
+          weightKg: String(result.actualMetrics?.weightKg ?? ''),
+        }
+      },
+    })
+
+  const first = await save()
+  assert.equal(first.savedCount, 1)
+  assert.equal(first.failedRows.length, 1)
+  assert.deepEqual(calls, [
+    { id: 'result-1', actualMetrics: { reps: 12, weightKg: 42.5 } },
+    { id: 'result-2', actualMetrics: { reps: 12, weightKg: 40 } },
+  ])
+
+  const retry = await save()
+  assert.equal(retry.savedCount, 1)
+  assert.equal(retry.failedRows.length, 0)
+  assert.deepEqual(calls.at(-1), { id: 'result-2', actualMetrics: { reps: 12, weightKg: 40 } })
+  assert.equal(calls.length, 3)
 })
 
 function execution({
@@ -94,6 +179,65 @@ function harness({ initial, onTransition, overrides = {}, count = 3 } = {}) {
             ...stored.amrap,
             rounds: [...stored.amrap.rounds, { roundIndex: input.roundIndex, finishedAt }],
           },
+          results: [
+            ...stored.results,
+            ...stored.snapshot.session.blocks[0].exercises.map((appearance) => ({
+              type: 'circuit',
+              id: randomUUID(),
+              blockKey: input.blockKey,
+              plannedExerciseKey: appearance.key,
+              actualExerciseKey: appearance.exerciseKey,
+              round: { kind: 'amrap', roundIndex: input.roundIndex },
+              status: 'performed',
+            })),
+          ],
+        }
+      }
+      if (input.action === 'saveFinalRound') {
+        const block = stored.snapshot.session.blocks[0]
+        const selectedExerciseKey = (appearanceKey) =>
+          stored.exerciseSelections?.find(
+            ({ blockKey, plannedExerciseKey }) =>
+              blockKey === input.blockKey && plannedExerciseKey === appearanceKey,
+          )?.exerciseKey ?? block.exercises.find(({ key }) => key === appearanceKey).exerciseKey
+        const newResults = input.performedExerciseKeys.flatMap((appearanceKey) => {
+          const exists = stored.results.some(
+            (result) =>
+              result.type === 'circuit' &&
+              result.blockKey === input.blockKey &&
+              result.plannedExerciseKey === appearanceKey &&
+              result.round.kind === 'amrap' &&
+              result.round.roundIndex === input.roundIndex,
+          )
+          return exists
+            ? []
+            : [
+                {
+                  type: 'circuit',
+                  id: randomUUID(),
+                  blockKey: input.blockKey,
+                  plannedExerciseKey: appearanceKey,
+                  actualExerciseKey: selectedExerciseKey(appearanceKey),
+                  round: { kind: 'amrap', roundIndex: input.roundIndex },
+                  status: 'performed',
+                },
+              ]
+        })
+        const alreadyComplete = stored.amrap.rounds.some(({ roundIndex }) => roundIndex === input.roundIndex)
+        const addsCompleteRound =
+          input.performedExerciseKeys.length === block.exercises.length && !alreadyComplete
+        stored = {
+          ...stored,
+          results: [...stored.results, ...newResults],
+          amrap: addsCompleteRound
+            ? {
+                ...stored.amrap,
+                rounds: [
+                  ...stored.amrap.rounds,
+                  { roundIndex: input.roundIndex, finishedAt: stored.amrap.finishedAt },
+                ],
+              }
+            : stored.amrap,
         }
       }
       if (input.action === 'finish')
@@ -128,13 +272,6 @@ function harness({ initial, onTransition, overrides = {}, count = 3 } = {}) {
         exerciseSelections: stored.exerciseSelections,
       }
     },
-    recordResult: async (_id, input) => {
-      writes.push(['result', input.result])
-      const existing = stored.results.find(({ id }) => id === input.result.id)
-      if (existing) return { result: existing, replayed: true }
-      stored = { ...stored, results: [...stored.results, input.result] }
-      return { result: input.result, replayed: false }
-    },
     pause: async () => {
       const pause = { startedAt: new Date().toISOString() }
       stored = { ...stored, status: 'paused', pauses: [...stored.pauses, pause] }
@@ -155,16 +292,19 @@ function harness({ initial, onTransition, overrides = {}, count = 3 } = {}) {
       stored = { ...stored, status: 'completed', finishedAt: new Date().toISOString() }
       return { result: 'closed', execution: stored }
     },
-    createResultId: randomUUID,
     ...overrides,
   }
   const flow = createOnlineAmrapFlow(executionId, dependencies)
   flow.setOnline(true)
   return {
     flow,
+    dependencies,
     writes,
     get stored() {
       return stored
+    },
+    setStored(value) {
+      stored = value
     },
     get transitionCalls() {
       return transitionCalls
@@ -298,7 +438,7 @@ test('AMRAP selection recovery skips the panel and a failed confirmation never s
   )
 })
 
-test('records consecutive rounds and timestamps once, even when requests replay', async () => {
+test('records every exercise in consecutive confirmed rounds and preserves the global timer', async () => {
   const testFlow = harness()
   await testFlow.flow.recover()
   await testFlow.flow.start()
@@ -307,7 +447,15 @@ test('records consecutive rounds and timestamps once, even when requests replay'
   assert.equal(testFlow.flow.amrap.value.rounds.length, 2)
   assert.equal(new Set(testFlow.flow.amrap.value.rounds.map(({ roundIndex }) => roundIndex)).size, 2)
   assert.ok(testFlow.flow.amrap.value.rounds.every(({ finishedAt }) => Date.parse(finishedAt) > 0))
-  assert.equal(testFlow.flow.execution.value.results.length, 0)
+  assert.equal(testFlow.flow.execution.value.results.length, 6)
+  assert.equal(
+    new Set(
+      testFlow.flow.execution.value.results.map(
+        ({ plannedExerciseKey, round }) => `${round.roundIndex}:${plannedExerciseKey}`,
+      ),
+    ).size,
+    6,
+  )
   assert.ok(testFlow.flow.activeSeconds.value >= 0 && testFlow.flow.activeSeconds.value < 60)
 })
 
@@ -352,6 +500,39 @@ test('a failed HTTP round confirmation keeps the last server state and retry use
       .map(([, input]) => input.roundIndex),
     [1, 1],
   )
+})
+
+test('a time limit during an unconfirmed round reconciles to the final phase without counting it', async () => {
+  const testFlow = harness({
+    onTransition: async (input, stored, setStored) => {
+      if (input.action === 'start') {
+        const running = {
+          ...stored,
+          amrap: { blockKey: input.blockKey, startedAt: new Date().toISOString(), rounds: [] },
+        }
+        setStored(running)
+        return { execution: running, replayed: false }
+      }
+      const expired = {
+        ...stored,
+        amrap: {
+          ...stored.amrap,
+          finishedAt: new Date().toISOString(),
+          finishReason: 'time_limit',
+          activeSeconds: 60,
+        },
+      }
+      setStored(expired)
+      throw new Error('The server finished the AMRAP before confirming the pending round')
+    },
+  })
+  await testFlow.flow.recover()
+  await testFlow.flow.start()
+  await testFlow.flow.completeRound()
+  assert.equal(testFlow.flow.isFinished.value, true)
+  assert.equal(testFlow.flow.amrap.value.rounds.length, 0)
+  assert.equal(testFlow.flow.pendingRoundIndex.value, null)
+  assert.match(testFlow.flow.roundError.value, /antes de confirmar esa ronda/)
 })
 
 test('pause and resume use confirmed server state and preserve elapsed time', async () => {
@@ -402,7 +583,7 @@ test('recovers a paused AMRAP and a server-expired AMRAP without browser time au
   assert.equal(expired.flow.remainingSeconds.value, 0)
 })
 
-test('finishes early distinctly, records an optional partial subset, and blocks close until metrics drafts settle', async () => {
+test('finishes early distinctly, records a partial subset without invented metrics, and allows optional metrics to remain empty', async () => {
   const planned = execution({ count: 3 })
   planned.snapshot.session.blocks[0].exercises[1].alternatives = [
     { key: 'scaled', exerciseKey: 'scaled-movement', targetOverrides: { reps: 12 } },
@@ -425,19 +606,20 @@ test('finishes early distinctly, records an optional partial subset, and blocks 
   await testFlow.flow.finish()
   assert.equal(testFlow.flow.isEarlyFinish.value, true)
   assert.equal(testFlow.flow.isExpired.value, false)
-  await testFlow.flow.savePartial([{ appearanceKey: 'exercise-2', actualMetrics: { reps: 7 } }])
-  assert.equal(testFlow.flow.execution.value.results.length, 1)
-  assert.equal(testFlow.flow.execution.value.results.at(-1).actualExerciseKey, 'scaled-movement')
+  assert.equal(await testFlow.flow.saveFinalRound([]), true)
+  assert.equal(testFlow.flow.execution.value.results.length, 3)
+  assert.equal(await testFlow.flow.saveFinalRound(['exercise-2']), true)
+  const partialResult = testFlow.flow.execution.value.results.at(-1)
+  assert.equal(partialResult.actualExerciseKey, 'scaled-movement')
+  assert.equal(partialResult.actualMetrics, undefined)
+  assert.equal(partialResult.round.roundIndex, 2)
+  assert.equal(testFlow.flow.amrap.value.rounds.length, 1)
+  testFlow.flow.updateResult({ ...partialResult, actualMetrics: { reps: 7 } })
   assert.deepEqual(testFlow.flow.execution.value.results.at(-1).actualMetrics, { reps: 7 })
-  assert.equal(testFlow.flow.execution.value.results.at(-1).round.roundIndex, 2)
-  testFlow.flow.setPartialResultsPending(true)
-  assert.equal(testFlow.flow.canClose.value, false)
-  testFlow.flow.setPartialResultsPending(false)
-  testFlow.flow.setResultsPending(true)
-  assert.equal(testFlow.flow.canClose.value, false)
-  testFlow.flow.setResultsPending(false)
+  assert.equal(testFlow.flow.canFinalize.value, true)
+  assert.equal(await testFlow.flow.finalize([]), true)
+  assert.equal(testFlow.flow.execution.value.results.length, 4)
   assert.equal(testFlow.flow.canClose.value, true)
-  await testFlow.flow.close()
   assert.equal(testFlow.flow.isClosed.value, true)
 })
 
@@ -448,49 +630,156 @@ test('an AMRAP can close without recording a partial round', async () => {
   await testFlow.flow.finish()
   assert.equal(testFlow.flow.isFinished.value, true)
   assert.equal(testFlow.flow.execution.value.results.length, 0)
+  assert.equal(testFlow.flow.canFinalize.value, true)
+  assert.equal(await testFlow.flow.finalize([]), true)
   assert.equal(testFlow.flow.canClose.value, true)
-  await testFlow.flow.close()
   assert.equal(testFlow.flow.isClosed.value, true)
+  assert.equal(
+    testFlow.writes.some(([, input]) => input?.action === 'saveFinalRound'),
+    false,
+  )
 })
 
-test('failed partial result retries with stable idempotency identity', async () => {
-  let shouldFail = true
-  const testFlow = harness({
-    onTransition: async (input, stored) => ({
-      execution:
-        input.action === 'start'
-          ? {
-              ...stored,
-              amrap: { blockKey: input.blockKey, startedAt: new Date().toISOString(), rounds: [] },
-            }
-          : {
-              ...stored,
-              amrap: {
-                ...stored.amrap,
-                finishedAt: new Date().toISOString(),
-                finishReason: 'early',
-                activeSeconds: 10,
-              },
-            },
-      replayed: false,
-    }),
+test('finalization retries after a close failure without duplicating a saved partial round', async () => {
+  let shouldFailClose = true
+  let testFlow
+  testFlow = harness({
     overrides: {
-      recordResult: async (_id, input) => {
-        if (shouldFail) {
-          shouldFail = false
+      close: async () => {
+        if (shouldFailClose) {
+          shouldFailClose = false
+          testFlow.setStored({
+            ...testFlow.stored,
+            status: 'completed',
+            finishedAt: new Date().toISOString(),
+          })
           throw new Error('HTTP 503')
         }
-        return { result: input.result, replayed: false }
+        const closed = { ...testFlow.stored, status: 'completed', finishedAt: new Date().toISOString() }
+        testFlow.setStored(closed)
+        return { result: 'closed', execution: closed }
       },
     },
   })
   await testFlow.flow.recover()
   await testFlow.flow.start()
   await testFlow.flow.finish()
-  const partial = [{ appearanceKey: 'exercise-1' }]
-  await testFlow.flow.savePartial(partial)
-  const firstId = testFlow.writes.at(-1)[1].id
-  await testFlow.flow.savePartial(partial)
-  const secondId = testFlow.writes.at(-1)[1].id
-  assert.equal(firstId, secondId)
+  assert.equal(await testFlow.flow.finalize(['exercise-1']), false)
+  assert.equal(testFlow.flow.execution.value.results.length, 1)
+  const savedRoundOperations = testFlow.writes.filter(
+    ([, input]) => input?.action === 'saveFinalRound',
+  ).length
+  assert.equal(await testFlow.flow.finalize(['exercise-1']), true)
+  assert.equal(
+    testFlow.writes.filter(([, input]) => input?.action === 'saveFinalRound').length,
+    savedRoundOperations,
+  )
+  assert.equal(testFlow.flow.execution.value.results.length, 1)
+  assert.equal(testFlow.flow.isClosed.value, true)
+})
+
+test('a failed final-round save can be retried safely and does not close before persistence', async () => {
+  const testFlow = harness()
+  const transition = testFlow.dependencies.transition
+  let shouldFailSave = true
+  testFlow.dependencies.transition = async (id, input) => {
+    if (input.action === 'saveFinalRound' && shouldFailSave) {
+      shouldFailSave = false
+      throw new Error('HTTP 503')
+    }
+    return transition(id, input)
+  }
+  await testFlow.flow.recover()
+  await testFlow.flow.start()
+  await testFlow.flow.finish()
+
+  assert.equal(await testFlow.flow.finalize(['exercise-2']), false)
+  assert.equal(testFlow.flow.execution.value.results.length, 0)
+  assert.equal(testFlow.flow.isClosed.value, false)
+  assert.equal(await testFlow.flow.finalize(['exercise-2']), true)
+  assert.equal(testFlow.flow.execution.value.results.length, 1)
+  assert.equal(testFlow.flow.execution.value.results[0].actualMetrics, undefined)
+  assert.equal(testFlow.flow.isClosed.value, true)
+})
+
+test('all final-round exercises add one complete round; reloading preserves its server-confirmed count', async () => {
+  const testFlow = harness()
+  await testFlow.flow.recover()
+  await testFlow.flow.start()
+  await testFlow.flow.finish()
+  assert.equal(await testFlow.flow.finalize(['exercise-1', 'exercise-2', 'exercise-3']), true)
+  assert.equal(testFlow.flow.amrap.value.rounds.length, 1)
+  const restored = harness({ initial: testFlow.stored })
+  await restored.flow.recover()
+  assert.equal(restored.flow.amrap.value.rounds.length, 1)
+  assert.equal(restored.flow.execution.value.results.length, 3)
+})
+
+test('a saved complete final round can be finalized after reload without another round write', async () => {
+  const firstVisit = harness()
+  await firstVisit.flow.recover()
+  await firstVisit.flow.start()
+  for (let round = 0; round < 5; round += 1) await firstVisit.flow.completeRound()
+  await firstVisit.flow.finish()
+  assert.equal(await firstVisit.flow.saveFinalRound(['exercise-1', 'exercise-2', 'exercise-3']), true)
+  const savedExecution = firstVisit.stored
+
+  const afterReload = harness({ initial: savedExecution })
+  await afterReload.flow.recover()
+  assert.equal(afterReload.flow.amrap.value.rounds.length, 6)
+  assert.equal(afterReload.flow.execution.value.results.length, 18)
+  assert.equal(await afterReload.flow.finalize([]), true)
+  assert.equal(afterReload.flow.execution.value.results.length, 18)
+  assert.equal(
+    afterReload.writes.some(([, input]) => input?.action === 'saveFinalRound'),
+    false,
+  )
+})
+
+test('recovery fills missing results for server-confirmed rounds without adding metrics or rounds', async () => {
+  const startedAt = new Date(Date.now() - 60_000).toISOString()
+  const finishedAt = new Date(Date.now() - 1_000).toISOString()
+  const amrap = {
+    blockKey: 'amrap-block',
+    startedAt,
+    rounds: Array.from({ length: 5 }, (_, index) => ({
+      roundIndex: index + 1,
+      finishedAt: new Date(Date.parse(startedAt) + (index + 1) * 5_000).toISOString(),
+    })),
+    finishedAt,
+    finishReason: 'time_limit',
+    activeSeconds: 60,
+  }
+  const existingResult = {
+    type: 'circuit',
+    id: randomUUID(),
+    blockKey: 'amrap-block',
+    plannedExerciseKey: 'exercise-1',
+    actualExerciseKey: 'movement-1',
+    round: { kind: 'amrap', roundIndex: 1 },
+    status: 'performed',
+  }
+  const testFlow = harness({
+    initial: execution({ amrap, results: [existingResult] }),
+  })
+
+  await testFlow.flow.recover()
+
+  assert.equal(testFlow.flow.amrap.value.rounds.length, 5)
+  assert.equal(testFlow.flow.execution.value.results.length, 15)
+  assert.equal(testFlow.flow.canClose.value, true)
+  assert.equal(testFlow.flow.reconciliationError.value, null)
+  assert.ok(testFlow.flow.execution.value.results.every((result) => result.actualMetrics === undefined))
+  assert.deepEqual(testFlow.flow.amrap.value, amrap)
+  assert.equal(await testFlow.flow.finalize([]), true)
+  assert.equal(testFlow.flow.execution.value.results.length, 15)
+  assert.equal(testFlow.flow.isClosed.value, true)
+  for (let roundIndex = 1; roundIndex <= 5; roundIndex += 1) {
+    assert.equal(
+      testFlow.flow.execution.value.results.filter(
+        (result) => result.round.kind === 'amrap' && result.round.roundIndex === roundIndex,
+      ).length,
+      3,
+    )
+  }
 })
