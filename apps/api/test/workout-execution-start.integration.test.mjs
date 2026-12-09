@@ -17,6 +17,7 @@ import { AddWorkoutExecutionPauses1795651200000 } from '../dist/database/migrati
 import { AddWorkoutExecutionCircuitRounds1795737600000 } from '../dist/database/migrations/1795737600000-AddWorkoutExecutionCircuitRounds.js'
 import { AddWorkoutExecutionAmrap1795824000000 } from '../dist/database/migrations/1795824000000-AddWorkoutExecutionAmrap.js'
 import { AddWorkoutExecutionWorkStartedAt1795910400000 } from '../dist/database/migrations/1795910400000-AddWorkoutExecutionWorkStartedAt.js'
+import { AddWorkoutExecutionExerciseSelections1795996800000 } from '../dist/database/migrations/1795996800000-AddWorkoutExecutionExerciseSelections.js'
 import { CreateUsers1794441600000 } from '../dist/database/migrations/1794441600000-CreateUsers.js'
 import { ExerciseCatalogService } from '../dist/modules/exercises/exercise-catalog.service.js'
 import { Exercise } from '../dist/modules/exercises/exercise.entity.js'
@@ -86,6 +87,12 @@ test('account-owned online workout execution persists and recovers a strength se
       [legacyExecutionId],
     )
     assert.equal(legacyWorkStartedAt.toISOString(), legacyStartedAt.toISOString())
+    await new AddWorkoutExecutionExerciseSelections1795996800000().up(runner)
+    const [{ exercise_selections: legacySelections }] = await runner.query(
+      `SELECT exercise_selections FROM workout_executions WHERE id = $1`,
+      [legacyExecutionId],
+    )
+    assert.deepEqual(legacySelections, [])
 
     const [{ id: userId }] = await runner.query(
       `INSERT INTO users (email, password_hash) VALUES ($1, 'test-hash') RETURNING id`,
@@ -109,11 +116,39 @@ test('account-owned online workout execution persists and recovers a strength se
       name: 'Press banca',
       category: 'strength',
       supportedMetrics: ['reps', 'weight', 'rpe'],
+      externalReferences: [
+        { provider: 'wger', externalId: 73 },
+        { provider: 'youtube', videoUrl: 'https://youtu.be/abcdefghijk' },
+      ],
     })
     await exercises.createFromDefinition({
       key: 'plank',
       name: 'Plancha',
       category: 'strength',
+      supportedMetrics: ['duration'],
+    })
+    await exercises.createFromDefinition({
+      key: 'incline-press',
+      name: 'Press inclinado',
+      category: 'strength',
+      supportedMetrics: ['reps', 'weight', 'rpe'],
+    })
+    await exercises.createFromDefinition({
+      key: 'interval-burpee',
+      name: 'Burpee',
+      category: 'cardio',
+      supportedMetrics: ['duration'],
+    })
+    await exercises.createFromDefinition({
+      key: 'interval-bike',
+      name: 'Air bike',
+      category: 'cardio',
+      supportedMetrics: ['duration', 'rpe'],
+    })
+    await exercises.createFromDefinition({
+      key: 'interval-walk',
+      name: 'Caminar suave',
+      category: 'cardio',
       supportedMetrics: ['duration'],
     })
     const plans = new TrainingPlanService(dataSource, exercises)
@@ -125,7 +160,7 @@ test('account-owned online workout execution persists and recovers a strength se
       name: 'Press banca',
       startDate: today,
       endDate: tomorrowDate.toISOString().slice(0, 10),
-      days: ['monday', 'tuesday'].map((key) => ({
+      days: ['monday', 'tuesday', 'wednesday'].map((key) => ({
         type: 'session',
         key,
         date: today,
@@ -134,7 +169,48 @@ test('account-owned online workout execution persists and recovers a strength se
             type: 'sets',
             key: 'bench',
             restBetweenSetsSeconds: 60,
-            exercises: [{ key: 'bench-press', exerciseKey: 'bench-press', sets: 3 }],
+            exercises: [
+              {
+                key: 'bench-press',
+                exerciseKey: 'bench-press',
+                sets: 3,
+                alternatives: [{ key: 'incline', exerciseKey: 'incline-press' }],
+              },
+            ],
+          },
+          {
+            type: 'intervals',
+            key: 'hiit',
+            cycles: 1,
+            phases: [
+              {
+                type: 'work',
+                key: 'work',
+                windowSeconds: 1,
+                exercise: {
+                  key: 'burpee-appearance',
+                  exerciseKey: 'interval-burpee',
+                  targets: { duration: 1 },
+                  alternatives: [
+                    { key: 'bike-work', exerciseKey: 'interval-bike', targetOverrides: { duration: 2 } },
+                  ],
+                },
+              },
+              {
+                type: 'rest',
+                key: 'active-rest',
+                windowSeconds: 1,
+                exercise: {
+                  key: 'walk-appearance',
+                  exerciseKey: 'interval-walk',
+                  targets: { duration: 1 },
+                  alternatives: [
+                    { key: 'bike-rest', exerciseKey: 'interval-bike', targetOverrides: { duration: 3 } },
+                  ],
+                },
+              },
+              { type: 'rest', key: 'passive-rest', windowSeconds: 1 },
+            ],
           },
         ],
       })),
@@ -146,7 +222,19 @@ test('account-owned online workout execution persists and recovers a strength se
     const sessionIds = Object.fromEntries(sessions.map(({ id, key }) => [key, id]))
     const protection = new WorkoutExecutionProtectionService(dataSource)
     const repository = dataSource.getRepository(WorkoutExecutionRecord)
-    const service = new WorkoutExecutionStartService(repository, dataSource, protection, plans, exercises)
+    const enrichment = {
+      findForSnapshotExercise: async () => {
+        throw new Error('not expected during start')
+      },
+    }
+    const service = new WorkoutExecutionStartService(
+      repository,
+      dataSource,
+      protection,
+      plans,
+      exercises,
+      enrichment,
+    )
     const startRequest = {
       requestId: randomUUID(),
       planId: savedPlan.id,
@@ -162,6 +250,21 @@ test('account-owned online workout execution persists and recovers a strength se
     const storedStart = await repository.findOneByOrFail({ id: started.execution.id })
     assert.equal(storedStart.deviceId, null)
     assert.deepEqual(storedStart.snapshot, started.execution.snapshot)
+    const confirmedSelection = await service.updateExerciseSelections(userId, started.execution.id, {
+      blockKey: 'bench',
+      selections: [{ plannedExerciseKey: 'bench-press', exerciseKey: 'bench-press' }],
+    })
+    assert.deepEqual(confirmedSelection.exerciseSelections, [
+      { blockKey: 'bench', plannedExerciseKey: 'bench-press', exerciseKey: 'bench-press' },
+    ])
+    assert.deepEqual(
+      (await repository.findOneByOrFail({ id: started.execution.id })).exerciseSelections,
+      confirmedSelection.exerciseSelections,
+    )
+    assert.deepEqual(storedStart.snapshot.exercises[0].externalReferences, [
+      { provider: 'wger', externalId: 73 },
+      { provider: 'youtube', videoUrl: 'https://youtu.be/abcdefghijk' },
+    ])
     await assert.rejects(
       service.start(userId, { ...startRequest, sessionId: sessionIds.tuesday }),
       WorkoutExecutionRequestConflictError,
@@ -257,11 +360,98 @@ test('account-owned online workout execution persists and recovers a strength se
     const recovered = await service.findOpen(userId)
     assert.equal(recovered.state, 'open')
     assert.deepEqual(recovered.execution.execution.results, [resultConfirmation.result])
+    assert.deepEqual(recovered.execution.execution.exerciseSelections, confirmedSelection.exerciseSelections)
     assert.equal((await service.findOpen(otherUserId)).state, 'none')
     await assert.rejects(
       service.recordResult(otherUserId, started.execution.id, { result: { ...result, id: randomUUID() } }),
       WorkoutExecutionSessionNotFoundError,
     )
+
+    const intervalExecution = await service.start(otherUserId, {
+      requestId: randomUUID(),
+      planId: savedPlan.id,
+      sessionId: sessionIds.wednesday,
+    })
+    const intervalSelections = await service.updateExerciseSelections(
+      otherUserId,
+      intervalExecution.execution.id,
+      {
+        blockKey: 'hiit',
+        selections: [
+          { plannedExerciseKey: 'burpee-appearance', exerciseKey: 'interval-bike' },
+          { plannedExerciseKey: 'walk-appearance', exerciseKey: 'interval-bike' },
+        ],
+      },
+    )
+    assert.equal(intervalSelections.exerciseSelections.length, 2)
+    const persistedIntervalSelections = await repository.findOneByOrFail({
+      id: intervalExecution.execution.id,
+    })
+    assert.deepEqual(persistedIntervalSelections.exerciseSelections, intervalSelections.exerciseSelections)
+    assert.equal(
+      persistedIntervalSelections.snapshot.session.blocks.find(({ key }) => key === 'hiit').phases[0]
+        .windowSeconds,
+      1,
+    )
+    await service.transitionInterval(otherUserId, intervalExecution.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'work',
+      action: 'start',
+    })
+    await dataSource.query(
+      `UPDATE workout_executions SET active_timer = jsonb_set(active_timer, '{startedAt}', to_jsonb((clock_timestamp() - interval '1.5 seconds')::text)) WHERE id = $1`,
+      [intervalExecution.execution.id],
+    )
+    await service.transitionInterval(otherUserId, intervalExecution.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'work',
+      action: 'advance',
+    })
+    await dataSource.query(
+      `UPDATE workout_executions SET active_timer = jsonb_set(active_timer, '{startedAt}', to_jsonb((clock_timestamp() - interval '1.5 seconds')::text)) WHERE id = $1`,
+      [intervalExecution.execution.id],
+    )
+    await service.transitionInterval(otherUserId, intervalExecution.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'active-rest',
+      action: 'advance',
+    })
+    const activeRestTimer = await repository.findOneByOrFail({ id: intervalExecution.execution.id })
+    assert.equal(activeRestTimer.activeTimer.phaseKey, 'passive-rest')
+    await dataSource.query(
+      `UPDATE workout_executions SET active_timer = jsonb_set(active_timer, '{startedAt}', to_jsonb((clock_timestamp() - interval '1.5 seconds')::text)) WHERE id = $1`,
+      [intervalExecution.execution.id],
+    )
+    await service.transitionInterval(otherUserId, intervalExecution.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'passive-rest',
+      action: 'advance',
+    })
+    const recoveredIntervals = await service.findOpen(otherUserId)
+    assert.deepEqual(
+      recoveredIntervals.execution.execution.results
+        .filter(({ type }) => type === 'intervals')
+        .map(({ phaseKey, actualExerciseKey }) => [phaseKey, actualExerciseKey]),
+      [
+        ['work', 'interval-bike'],
+        ['active-rest', 'interval-bike'],
+      ],
+    )
+    const activeRestResult = recoveredIntervals.execution.execution.results.find(
+      ({ type, phaseKey }) => type === 'intervals' && phaseKey === 'active-rest',
+    )
+    const savedActiveRestMetrics = await service.recordResultMetrics(
+      otherUserId,
+      intervalExecution.execution.id,
+      activeRestResult.id,
+      { actualMetrics: { rpe: 2 } },
+    )
+    assert.equal(savedActiveRestMetrics.result.actualExerciseKey, 'interval-bike')
+    assert.deepEqual(savedActiveRestMetrics.result.actualMetrics, { rpe: 2 })
 
     const secondStart = concurrentStarts.find(({ status }) => status === 'fulfilled').value
     const secondResult = { ...result, id: randomUUID() }

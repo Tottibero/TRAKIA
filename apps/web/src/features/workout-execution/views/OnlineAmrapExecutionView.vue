@@ -2,21 +2,23 @@
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
-import type { CircuitResult } from '@trakia/contracts'
 import {
   closeWorkoutExecution,
   getOpenWorkoutExecution,
   getWorkoutExecutionStartByRequest,
   pauseWorkoutExecution,
-  recordWorkoutExecutionResult,
   resumeWorkoutExecution,
   transitionWorkoutExecutionAmrap,
+  updateWorkoutExecutionExerciseSelections,
 } from '../api/execution'
 import AmrapPartialRoundForm from '../components/AmrapPartialRoundForm.vue'
 import AmrapResultMetricsReview from '../components/AmrapResultMetricsReview.vue'
+import WorkoutExecutionExerciseMedia from '../components/WorkoutExecutionExerciseMedia.vue'
+import WorkoutExerciseSelectionPanel from '../components/WorkoutExerciseSelectionPanel.vue'
 import WorkoutExecutionSummary from '../components/WorkoutExecutionSummary.vue'
 import { metricPillColorClass } from '../../../shared/utils/metric-pill-presentation'
 import { invalidateTrainingPlanExecutionQueries } from '../execution-query-invalidation'
+import { plannedSelectionGroups } from '../exercise-selection'
 import { createOnlineAmrapFlow } from '../online-amrap-flow'
 import {
   firstIncompleteOnlineExecutionBlock,
@@ -34,15 +36,20 @@ const flow = createOnlineAmrapFlow(
     getOpen: getOpenWorkoutExecution,
     getByRequest: (requestId) => getWorkoutExecutionStartByRequest(requestId),
     transition: transitionWorkoutExecutionAmrap,
-    recordResult: recordWorkoutExecutionResult,
     pause: pauseWorkoutExecution,
     resume: resumeWorkoutExecution,
     close: closeWorkoutExecution,
+    updateExerciseSelections: updateWorkoutExecutionExerciseSelections,
     onExecutionChanged: () => void invalidateTrainingPlanExecutionQueries(queryClient),
   },
   props.requestId,
   props.blockKey,
 )
+const selectionGroups = computed(() => {
+  const execution = flow.execution.value
+  const block = flow.block.value
+  return execution && block ? plannedSelectionGroups(execution, block.key, 1) : []
+})
 const nextBlock = computed(() => {
   const execution = flow.execution.value
   if (!execution) return null
@@ -57,6 +64,13 @@ async function continueToNextBlock() {
       onlineExecutionBlockLocation(execution, nextBlock.value, props.requestId, sessionName),
     )
 }
+
+async function confirmInitialSelections(
+  selections: Array<{ plannedExerciseKey: string; exerciseKey: string }>,
+) {
+  if (await flow.confirmSelections(selections)) await flow.start()
+}
+
 let displayInterval: number | undefined
 
 function updateOnline() {
@@ -64,18 +78,18 @@ function updateOnline() {
   if (navigator.onLine) void flow.recover()
 }
 
-function updatePartialResult(result: CircuitResult) {
-  const current = flow.execution.value
-  if (!current) return
-  flow.execution.value = {
-    ...current,
-    results: [...current.results.filter(({ id }) => id !== result.id), result],
-  }
-  void invalidateTrainingPlanExecutionQueries(queryClient)
-}
-
 const finishedRoundCount = computed(() => flow.amrap.value?.rounds.length ?? 0)
 const finishedActiveSeconds = computed(() => flow.amrap.value?.activeSeconds)
+
+async function finalizeAmrap(appearanceKeys: string[]) {
+  await flow.finalize(appearanceKeys)
+}
+
+function formatElapsedTime(seconds: number | undefined) {
+  if (seconds === undefined) return null
+  const elapsed = Math.max(0, Math.round(seconds))
+  return `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
+}
 
 function formatTarget(value: number | undefined, metric: string) {
   if (value === undefined) return null
@@ -136,7 +150,7 @@ onBeforeUnmount(() => {
         v-else-if="flow.execution.value && flow.block.value && !flow.isClosed.value"
         :class="flow.isRunning.value || flow.isFinished.value ? 'space-y-4 pt-1' : 'space-y-7 pt-2'"
       >
-        <header v-if="!flow.isFinished.value" class="text-center">
+        <header v-if="!flow.isFinished.value && !flow.needsInitialSelection.value" class="text-center">
           <h1
             class="font-semibold"
             :class="
@@ -151,6 +165,20 @@ onBeforeUnmount(() => {
             {{ flow.block.value.maxDurationSeconds }} segundos · tantas rondas como puedas
           </p>
         </header>
+
+        <WorkoutExerciseSelectionPanel
+          v-if="flow.needsInitialSelection.value && flow.block.value && flow.execution.value"
+          :execution-id="flow.execution.value.id"
+          block-name="AMRAP"
+          :groups="selectionGroups"
+          :saving="flow.isSavingSelection.value"
+          :error="Boolean(flow.selectionError.value)"
+          :error-message="flow.selectionError.value ?? undefined"
+          :subtitle="`${flow.block.value.maxDurationSeconds} segundos · ${flow.block.value.exercises.length} ejercicios por ronda`"
+          display-heading
+          button-label="Confirmar ejercicios e iniciar AMRAP"
+          @confirm="confirmInitialSelections"
+        />
 
         <section v-if="flow.isRunning.value" class="text-center" aria-label="Tiempo restante del AMRAP">
           <p
@@ -178,7 +206,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section
-          v-if="!flow.isFinished.value"
+          v-if="!flow.isFinished.value && !flow.needsInitialSelection.value"
           :aria-label="flow.isRunning.value ? 'Ejercicios de la ronda' : undefined"
           :aria-labelledby="!flow.isRunning.value ? 'amrap-round-title' : undefined"
         >
@@ -203,12 +231,11 @@ onBeforeUnmount(() => {
                     : 'flex-1'
                 "
               >
-                <h3
-                  class="break-words font-medium text-[var(--trakia-text)]"
-                  :class="flow.isRunning.value ? 'min-w-0 flex-[1_1_10rem]' : ''"
-                >
-                  {{ entry.exercise.name }}
-                </h3>
+                <WorkoutExecutionExerciseMedia
+                  :execution-id="flow.execution.value.id"
+                  :exercise="entry.exercise"
+                  compact
+                />
                 <ul
                   v-if="Object.keys(entry.targets).length"
                   class="flex flex-wrap"
@@ -242,8 +269,11 @@ onBeforeUnmount(() => {
         <p v-if="flow.errorMessage.value" class="text-center text-sm leading-6 text-rose-200" role="alert">
           {{ flow.errorMessage.value }}
         </p>
+        <p v-if="flow.roundError.value" class="text-center text-sm leading-6 text-rose-200" role="alert">
+          {{ flow.roundError.value }}
+        </p>
 
-        <template v-if="!flow.amrap.value">
+        <template v-if="!flow.amrap.value && !flow.needsInitialSelection.value">
           <button
             v-if="nextBlock"
             class="inline-flex min-h-14 w-full items-center justify-center rounded-lg bg-[var(--trakia-accent-action)] px-5 py-4 text-base font-semibold text-[var(--trakia-accent-action-foreground)] transition-colors hover:bg-[var(--trakia-accent-action-hover)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--trakia-focus)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -289,7 +319,13 @@ onBeforeUnmount(() => {
               :disabled="!flow.canCompleteRound.value"
               @click="flow.completeRound"
             >
-              {{ flow.isBusy.value ? 'Confirmando ronda…' : 'Ronda completada' }}
+              {{
+                flow.isBusy.value
+                  ? 'Confirmando ronda…'
+                  : flow.pendingRoundIndex.value !== null
+                    ? 'Reintentar ronda'
+                    : 'Completar ronda'
+              }}
             </button>
             <button
               class="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--trakia-border)] bg-[var(--trakia-surface-raised)] px-5 py-2 text-sm font-medium text-[var(--trakia-text)] transition-colors hover:border-[var(--trakia-muted-subtle)] hover:bg-[var(--trakia-surface)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--trakia-focus)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -315,40 +351,51 @@ onBeforeUnmount(() => {
           </h1>
           <p class="mt-1 text-sm font-medium tabular-nums text-[var(--trakia-text-strong)]">
             {{ finishedRoundCount }} {{ finishedRoundCount === 1 ? 'ronda completa' : 'rondas completas' }}
-            <template v-if="finishedActiveSeconds !== undefined">
-              · {{ finishedActiveSeconds }} s efectivos
+            <template v-if="formatElapsedTime(finishedActiveSeconds) !== null">
+              · {{ formatElapsedTime(finishedActiveSeconds) }}
             </template>
           </p>
         </section>
 
         <template v-if="flow.isFinished.value && flow.amrap.value">
-          <AmrapResultMetricsReview
-            :execution="flow.execution.value"
-            :block-key="flow.block.value.key"
-            :online="flow.isOnline.value"
-            @pending-change="flow.setResultsPending"
-            @result-updated="updatePartialResult"
-          />
+          <button
+            v-if="flow.pendingRoundIndex.value !== null"
+            class="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--trakia-border)] bg-[var(--trakia-surface-raised)] px-5 py-2 text-sm font-medium text-[var(--trakia-text)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-60"
+            type="button"
+            :disabled="!flow.canRetryPendingRound.value"
+            @click="flow.retryPendingRound"
+          >
+            Reintentar confirmación
+          </button>
+          <details class="rounded-lg border border-[var(--trakia-border)] bg-[var(--trakia-surface)]">
+            <summary
+              class="flex min-h-12 cursor-pointer items-center justify-center px-4 text-sm font-semibold text-[var(--trakia-text)]"
+            >
+              Revisar métricas
+            </summary>
+            <AmrapResultMetricsReview
+              :execution="flow.execution.value"
+              :block-key="flow.block.value.key"
+              :online="flow.isOnline.value"
+              @result-updated="flow.updateResult"
+            />
+          </details>
           <AmrapPartialRoundForm
+            v-if="flow.pendingRoundIndex.value === null"
             :execution="flow.execution.value"
             :block-key="flow.block.value.key"
             :round-index="(flow.amrap.value.rounds.length ?? 0) + 1"
             :online="flow.isOnline.value"
-            :saving="flow.isSavingPartial.value"
-            @save="flow.savePartial"
-            @pending-change="flow.setPartialResultsPending"
+            :saving="flow.isSavingResults.value || flow.isReconcilingRounds.value || flow.isClosing.value"
+            :can-save="flow.canFinalize.value"
+            @save="finalizeAmrap"
           />
+          <p v-if="flow.reconciliationError.value" class="text-sm text-rose-200" role="alert">
+            {{ flow.reconciliationError.value }}
+          </p>
           <p v-if="flow.partialError.value" class="text-sm text-rose-200" role="alert">
             {{ flow.partialError.value }}
           </p>
-          <button
-            class="inline-flex min-h-14 w-full items-center justify-center rounded-lg bg-[var(--trakia-accent-action)] px-5 py-4 text-base font-semibold text-[var(--trakia-accent-action-foreground)] transition-colors hover:bg-[var(--trakia-accent-action-hover)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--trakia-focus)] disabled:cursor-not-allowed disabled:opacity-60"
-            type="button"
-            :disabled="!flow.canClose.value || flow.isClosing.value || !flow.isOnline.value"
-            @click="flow.close"
-          >
-            {{ flow.isClosing.value ? 'Cerrando…' : 'Cerrar entrenamiento' }}
-          </button>
         </template>
       </section>
       <section v-else-if="flow.isClosed.value && flow.execution.value" class="pt-4">

@@ -1,4 +1,5 @@
 import { ExerciseDefinitionSchema, ExerciseSchema, type Exercise } from '../index.js'
+import { ExerciseEnrichmentResponseSchema } from './exercise-enrichment.js'
 
 const validDefinition = {
   key: 'barbell-squat',
@@ -114,3 +115,22 @@ test('exports schemas and inferred public types through the package entry point'
     throw new Error('ExerciseSchema is not exported from the public entry point')
   }
 })
+
+test('distinguishes missing references, deleted references, and transient provider errors', () => {
+  const identity = { exerciseKey: 'barbell-squat', exerciseName: 'Back squat' }
+  for (const status of ['no_content', 'reference_missing', 'not_found', 'temporarily_unavailable'] as const) {
+    if (!ExerciseEnrichmentResponseSchema.safeParse({ ...identity, status }).success)
+      throw new Error(`Expected ${status} status to pass`)
+  }
+  expectInvalidEnrichment({ ...identity, status: 'available' }, 'available status requires content')
+  expectInvalidEnrichment(
+    { ...identity, status: 'not_found', content: { additionalImages: [] } },
+    'not found cannot contain provider content',
+  )
+})
+
+function expectInvalidEnrichment(value: unknown, label: string): void {
+  if (ExerciseEnrichmentResponseSchema.safeParse(value).success) {
+    throw new Error(`${label}: expected validation failure`)
+  }
+}

@@ -1,5 +1,6 @@
 const DEFAULT_PORT = 3033
 const DEFAULT_CORS_ORIGINS = ['http://localhost:5173']
+const DEFAULT_WGER_API_ORIGIN = 'https://wger.de'
 export const JWT_ISSUER = 'trakia-api'
 export const JWT_AUDIENCE = 'trakia-web'
 export const JWT_LIFETIME_SECONDS = 12 * 60 * 60
@@ -68,4 +69,26 @@ export function getTrustedProxies(value: string | undefined = process.env.TRUSTE
         .filter(Boolean),
     ),
   ]
+}
+
+export function getWgerApiOrigin(value: string | undefined = process.env.WGER_API_ORIGIN): string {
+  const input = value ?? DEFAULT_WGER_API_ORIGIN
+  let url: URL
+  try {
+    url = new URL(input)
+  } catch {
+    throw new Error('WGER_API_ORIGIN must be a valid HTTPS origin.')
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.origin !== input ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error('WGER_API_ORIGIN must be an HTTPS origin without credentials, path, query, or fragment.')
+  }
+  return url.origin
 }

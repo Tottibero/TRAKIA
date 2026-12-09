@@ -1,28 +1,33 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import type { ActualMetrics, CircuitResult, WorkoutExecution } from '@trakia/contracts'
+import { computed, reactive, ref, watch } from 'vue'
+import type { CircuitResult, WorkoutExecution } from '@trakia/contracts'
 import { resolveAmrapRoundTargets } from '../amrap-round-targets.ts'
 import { metricPillColorClass } from '../../../shared/utils/metric-pill-presentation'
-import { getAmrapMetricFields, proposedAmrapMetrics } from '../amrap-result-review.js'
+import {
+  getAmrapMetricFields,
+  initializeAmrapMetricDrafts,
+  saveAmrapMetricDrafts,
+  actualAmrapMetricsFromDraft,
+  sameAmrapMetrics,
+  type AmrapMetricDraft,
+} from '../amrap-result-review.js'
 import { recordWorkoutExecutionResult } from '../api/execution'
 import { actualMetricInputConstraints } from '../metric-input-constraints'
+import { selectedExerciseKey } from '../exercise-selection.ts'
 
-type ResultDecision = 'performed' | 'skipped'
 const props = defineProps<{
   execution: WorkoutExecution
   blockKey: string
   online: boolean
 }>()
 const emit = defineEmits<{
-  pendingChange: [pending: boolean]
   resultUpdated: [result: CircuitResult]
 }>()
 
-const statusDrafts = reactive<Record<string, ResultDecision>>({})
-const metricDrafts = reactive<Record<string, Partial<Record<keyof ActualMetrics, string>>>>({})
+const metricDrafts = reactive<Record<string, AmrapMetricDraft>>({})
 const errors = reactive<Record<string, string>>({})
-const resultIds = new Map<string, string>()
-const savingKey = ref<string | null>(null)
+const saving = ref(false)
+const statusMessage = ref('')
 
 const block = computed(() =>
   props.execution.snapshot.session.blocks.find(
@@ -39,8 +44,6 @@ const rounds = computed(() => {
     roundIndex: round.roundIndex,
     isPartial: false,
     exercises: currentBlock.exercises.map((appearance) => {
-      const exercise = props.execution.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)!
-      const targets = resolveAmrapRoundTargets(appearance, exercise.supportedMetrics, round.roundIndex)
       const result = props.execution.results.find(
         (candidate): candidate is CircuitResult =>
           candidate.type === 'circuit' &&
@@ -48,6 +51,18 @@ const rounds = computed(() => {
           candidate.plannedExerciseKey === appearance.key &&
           candidate.round.kind === 'amrap' &&
           candidate.round.roundIndex === round.roundIndex,
+      )
+      const actualKey =
+        result?.actualExerciseKey ?? selectedExerciseKey(props.execution, props.blockKey, appearance)
+      const exercise = props.execution.snapshot.exercises.find(({ key }) => key === actualKey)!
+      const alternativeKey = appearance.alternatives?.find(
+        ({ exerciseKey }) => exerciseKey === actualKey,
+      )?.key
+      const targets = resolveAmrapRoundTargets(
+        appearance,
+        exercise.supportedMetrics,
+        round.roundIndex,
+        alternativeKey,
       )
       return {
         rowKey: `${props.blockKey}:${round.roundIndex}:${appearance.key}`,
@@ -73,8 +88,16 @@ const rounds = computed(() => {
   const partialRows = partialResults.flatMap((result) => {
     const appearance = currentBlock.exercises.find(({ key }) => key === result.plannedExerciseKey)
     if (!appearance) return []
-    const exercise = props.execution.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)!
-    const targets = resolveAmrapRoundTargets(appearance, exercise.supportedMetrics, partialRoundIndex)
+    const actualKey =
+      result.actualExerciseKey ?? selectedExerciseKey(props.execution, props.blockKey, appearance)
+    const exercise = props.execution.snapshot.exercises.find(({ key }) => key === actualKey)!
+    const alternativeKey = appearance.alternatives?.find(({ exerciseKey }) => exerciseKey === actualKey)?.key
+    const targets = resolveAmrapRoundTargets(
+      appearance,
+      exercise.supportedMetrics,
+      partialRoundIndex,
+      alternativeKey,
+    )
     return [
       {
         rowKey: `${props.blockKey}:${partialRoundIndex}:${appearance.key}`,
@@ -90,30 +113,19 @@ const rounds = computed(() => {
   })
   return [...completedRounds, { roundIndex: partialRoundIndex, isPartial: true, exercises: partialRows }]
 })
-
+type ReviewRow = (typeof rounds.value)[number]['exercises'][number]
 const rows = computed(() =>
   rounds.value.flatMap(({ exercises, isPartial }) => exercises.map((row) => ({ ...row, isPartial }))),
 )
-const hasUnresolvedRounds = computed(() => rows.value.some((row) => !row.isPartial && !row.result))
-const hasEditedDrafts = computed(() =>
-  rows.value.some((row) => {
-    if (statusDrafts[row.rowKey] !== undefined) return true
-    return Object.entries(metricDrafts[row.rowKey] ?? {}).some(([field, value]) => {
-      const saved = row.result?.actualMetrics?.[field as keyof ActualMetrics]
-      return parseDraftValue(field as keyof ActualMetrics, value) !== saved
-    })
-  }),
-)
-const hasPending = computed(() => hasUnresolvedRounds.value || hasEditedDrafts.value)
+const hasChanges = computed(() => rows.value.some(hasMetricDraft))
 
-watch(hasPending, (pending) => emit('pendingChange', pending), { immediate: true })
-onMounted(() => emit('pendingChange', hasPending.value))
+watch(rows, (currentRows) => initializeAmrapMetricDrafts(currentRows, metricDrafts), {
+  immediate: true,
+  deep: true,
+})
 
-function proposal(row: (typeof rows.value)[number]): Partial<ActualMetrics> {
-  return proposedAmrapMetrics(row.fields)
-}
-
-function formatTarget(value: number, metric: string) {
+function formatTarget(value: number | undefined, metric: string) {
+  if (value === undefined) return ''
   if (metric === 'rpe') return `RPE ${value}`
   const units: Record<string, string> = {
     reps: 'reps',
@@ -125,123 +137,86 @@ function formatTarget(value: number, metric: string) {
   return `${value} ${units[metric] ?? metric}`
 }
 
-function choosePerformed(row: (typeof rows.value)[number]) {
-  statusDrafts[row.rowKey] = 'performed'
-  if (!row.result || row.result.status === 'skipped') {
-    metricDrafts[row.rowKey] = Object.fromEntries(
-      Object.entries(proposal(row)).map(([key, value]) => [key, String(value)]),
-    )
-  }
+function targetToneClass(metric: string) {
+  return metricPillColorClass(metric)
+}
+
+function inputValue(row: ReviewRow, field: ReviewRow['fields'][number]) {
+  return metricDrafts[row.rowKey]?.[field.key] ?? ''
+}
+
+function setMetric(row: ReviewRow, field: ReviewRow['fields'][number], value: string) {
+  ;(metricDrafts[row.rowKey] ??= {})[field.key] = value
   delete errors[row.rowKey]
+  statusMessage.value = ''
 }
 
-function chooseSkipped(row: (typeof rows.value)[number]) {
-  statusDrafts[row.rowKey] = 'skipped'
-  delete metricDrafts[row.rowKey]
-  delete errors[row.rowKey]
-}
-
-function discardDraft(row: (typeof rows.value)[number]) {
-  delete statusDrafts[row.rowKey]
-  delete metricDrafts[row.rowKey]
-  delete errors[row.rowKey]
-}
-
-function setMetric(rowKey: string, field: keyof ActualMetrics, value: string) {
-  ;(metricDrafts[rowKey] ??= {})[field] = value
-  delete errors[rowKey]
-}
-
-function inputValue(row: (typeof rows.value)[number], field: (typeof rows.value)[number]['fields'][number]) {
-  const draft = metricDrafts[row.rowKey]?.[field.key]
-  if (draft !== undefined) return draft
-  if (row.result?.status === 'performed') return row.result.actualMetrics?.[field.key] ?? ''
-  if (statusDrafts[row.rowKey] === 'performed') return proposal(row)[field.key] ?? ''
-  return ''
-}
-
-function displayState(row: (typeof rows.value)[number]) {
-  if (statusDrafts[row.rowKey] !== undefined || hasMetricDraft(row)) return 'Borrador sin guardar'
-  if (!row.result) return 'Pendiente de confirmar'
-  return row.result.status === 'skipped' ? 'Omisión confirmada' : 'Resultado confirmado'
-}
-
-function hasMetricDraft(row: (typeof rows.value)[number]) {
-  return Object.entries(metricDrafts[row.rowKey] ?? {}).some(([field, value]) => {
-    const saved = row.result?.actualMetrics?.[field as keyof ActualMetrics]
-    return parseDraftValue(field as keyof ActualMetrics, value) !== saved
-  })
-}
-
-function metricsFor(row: (typeof rows.value)[number], decision: ResultDecision): ActualMetrics | undefined {
-  if (decision === 'skipped') return undefined
-  const values: Partial<ActualMetrics> = {}
-  const proposed = proposal(row)
-  for (const field of row.fields) {
-    const draft = metricDrafts[row.rowKey]?.[field.key]
-    const value =
-      draft !== undefined
-        ? draft.trim()
-        : row.result?.status === 'performed'
-          ? row.result.actualMetrics?.[field.key]
-          : statusDrafts[row.rowKey] === 'performed'
-            ? proposed[field.key]
-            : undefined
-    if (value === undefined || value === '') continue
-    const number = typeof value === 'number' ? value : Number(value)
-    if (
-      !Number.isFinite(number) ||
-      (field.key === 'reps' ? number < 0 || !Number.isInteger(number) : number <= 0)
-    ) {
-      throw new Error(`Revisa el valor de ${field.label.toLowerCase()}.`)
-    }
-    values[field.key] = number
-  }
-  return Object.keys(values).length ? (values as ActualMetrics) : undefined
-}
-
-async function save(row: (typeof rows.value)[number]) {
-  const status = statusDrafts[row.rowKey] ?? row.result?.status
-  if (!status || !props.online || savingKey.value) return
-  const id = row.result?.id ?? resultIds.get(row.rowKey) ?? crypto.randomUUID()
-  resultIds.set(row.rowKey, id)
+function hasMetricDraft(row: ReviewRow) {
+  if (row.result?.status !== 'performed') return false
   try {
-    const actualMetrics = metricsFor(row, status)
-    const result = {
-      type: 'circuit' as const,
-      id,
-      blockKey: props.blockKey,
-      plannedExerciseKey: row.appearance.key,
-      ...(status === 'performed' ? { actualExerciseKey: row.appearance.exerciseKey } : {}),
-      round: { kind: 'amrap' as const, roundIndex: row.roundIndex },
-      status,
-      ...(actualMetrics ? { actualMetrics } : {}),
-    }
-    savingKey.value = row.rowKey
-    errors[row.rowKey] = ''
-    const response = await recordWorkoutExecutionResult(props.execution.id, { result })
-    if (response.result.type !== 'circuit') throw new Error('Respuesta de resultado AMRAP inválida.')
-    emit('resultUpdated', response.result)
-    delete statusDrafts[row.rowKey]
-    delete metricDrafts[row.rowKey]
-    delete errors[row.rowKey]
-  } catch (reason) {
-    errors[row.rowKey] = reason instanceof Error ? reason.message : 'No se guardó. Vuelve a intentarlo.'
-  } finally {
-    savingKey.value = null
+    return !sameAmrapMetrics(
+      actualAmrapMetricsFromDraft(metricDrafts[row.rowKey] ?? {}, row.fields),
+      row.result.actualMetrics,
+    )
+  } catch {
+    return true
   }
 }
 
-function parseDraftValue(field: keyof ActualMetrics, value: string) {
-  if (!value.trim()) return undefined
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return value
-  return parsed
+async function saveAllMetrics() {
+  if (!props.online || saving.value || !hasChanges.value) return
+  saving.value = true
+  statusMessage.value = ''
+  for (const key of Object.keys(errors)) delete errors[key]
+
+  try {
+    const outcome = await saveAmrapMetricDrafts({
+      rows: rows.value,
+      drafts: metricDrafts,
+      saveResult: async (row, actualMetrics) => {
+        const response = await recordWorkoutExecutionResult(props.execution.id, {
+          result: {
+            type: 'circuit',
+            id: row.result!.id,
+            blockKey: props.blockKey,
+            plannedExerciseKey: row.appearance.key,
+            actualExerciseKey: row.result!.actualExerciseKey ?? row.exercise.key,
+            round: { kind: 'amrap', roundIndex: row.roundIndex },
+            status: 'performed',
+            ...(Object.keys(actualMetrics).length ? { actualMetrics } : {}),
+          },
+        })
+        if (response.result.type !== 'circuit') throw new Error('Respuesta de resultado AMRAP inválida.')
+        return { result: response.result }
+      },
+      onResult: (result, row) => {
+        emit('resultUpdated', result)
+        metricDrafts[row.rowKey] = Object.fromEntries(
+          row.fields.map((field) => [field.key, String(result.actualMetrics?.[field.key] ?? '')]),
+        )
+      },
+    })
+
+    for (const { row, error } of outcome.invalidRows)
+      errors[row.rowKey] = error instanceof Error ? error.message : 'Revisa las métricas de este ejercicio.'
+    for (const { row } of outcome.failedRows) errors[row.rowKey] = 'No se guardó. Puedes reintentarlo.'
+
+    if (outcome.failedRows.length) {
+      statusMessage.value =
+        outcome.savedCount > 0
+          ? 'Se guardaron algunos cambios. Reintenta para completar los restantes.'
+          : 'No se guardaron los cambios. Reintenta.'
+    } else if (outcome.savedCount > 0) {
+      statusMessage.value = 'Métricas guardadas.'
+    }
+  } finally {
+    saving.value = false
+  }
 }
 </script>
 
 <template>
-  <section v-if="rounds.length" class="space-y-3" aria-label="Resultados por ronda">
+  <form v-if="rounds.length" class="space-y-4" aria-label="Métricas AMRAP" @submit.prevent="saveAllMetrics">
     <ol class="grid gap-3">
       <li v-for="round in rounds" :key="round.roundIndex" class="min-w-0 py-1">
         <h2 class="text-base font-semibold text-[var(--trakia-text)]">
@@ -257,153 +232,65 @@ function parseDraftValue(field: keyof ActualMetrics, value: string) {
                 class="shrink-0 text-xs font-medium"
                 :class="row.result ? 'text-[var(--trakia-success)]' : 'text-[var(--trakia-warning)]'"
               >
-                {{ displayState(row) }}
+                {{ row.result ? 'Realizado' : 'Pendiente' }}
               </span>
             </div>
+            <div
+              v-if="row.result?.status === 'performed' && row.fields.length"
+              class="mt-2 grid grid-cols-2 gap-2"
+            >
+              <div v-for="field in row.fields" :key="field.key" class="min-w-0">
+                <label
+                  class="block break-words text-sm font-medium text-[var(--trakia-text-strong)]"
+                  :for="`amrap-${row.rowKey}-${field.key}`"
+                >
+                  {{ field.label }}<span v-if="field.unit"> ({{ field.unit }})</span>
+                </label>
+                <input
+                  :id="`amrap-${row.rowKey}-${field.key}`"
+                  class="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-[var(--trakia-border)] bg-[var(--trakia-surface)] px-3 text-base text-[var(--trakia-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-60"
+                  type="number"
+                  v-bind="actualMetricInputConstraints(field.key, { allowZeroReps: true })"
+                  inputmode="decimal"
+                  :value="inputValue(row, field)"
+                  :disabled="saving || !online"
+                  @input="setMetric(row, field, ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+            </div>
+            <p v-else-if="row.result?.status === 'performed'" class="mt-1 text-sm text-[var(--trakia-muted)]">
+              Sin métricas configuradas.
+            </p>
+            <p v-if="errors[row.rowKey]" class="mt-1 text-sm text-[var(--trakia-danger)]" role="alert">
+              {{ errors[row.rowKey] }}
+            </p>
             <ul
-              v-if="
-                Object.keys(row.targets).length &&
-                statusDrafts[row.rowKey] !== 'performed' &&
-                row.result?.status !== 'performed'
-              "
+              v-if="row.result?.status !== 'performed' && Object.keys(row.targets).length"
               class="mt-1 flex max-w-full flex-wrap gap-1.5"
               :aria-label="`Objetivos de ${row.exercise.name}`"
             >
-              <template v-for="(target, metric) in row.targets" :key="metric">
-                <li
-                  v-if="target !== undefined"
-                  class="inline-flex min-h-8 max-w-full items-center rounded-full border border-[var(--trakia-border)] bg-[var(--trakia-surface-raised)] px-2.5 py-1 text-xs font-medium leading-tight text-[var(--trakia-text-strong)]"
-                  :class="metricPillColorClass(metric)"
-                >
-                  {{ formatTarget(target, metric) }}
-                </li>
-              </template>
+              <li
+                v-for="(target, metric) in row.targets"
+                :key="metric"
+                class="inline-flex min-h-8 max-w-full items-center rounded-full border border-[var(--trakia-border)] bg-[var(--trakia-surface-raised)] px-2.5 py-1 text-xs font-medium leading-tight text-[var(--trakia-text-strong)]"
+                :class="targetToneClass(metric)"
+              >
+                {{ formatTarget(target, metric) }}
+              </li>
             </ul>
-
-            <div
-              v-if="!row.result && statusDrafts[row.rowKey] === undefined"
-              class="mt-2 grid grid-cols-2 gap-2"
-            >
-              <button
-                class="min-h-11 rounded-lg border border-[var(--trakia-border)] px-3 text-sm font-semibold text-[var(--trakia-text)] hover:bg-[var(--trakia-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-50"
-                type="button"
-                :disabled="!online"
-                @click="choosePerformed(row)"
-              >
-                Registrar realizado
-              </button>
-              <button
-                class="min-h-11 rounded-lg border border-[var(--trakia-border)] px-3 text-sm font-semibold text-[var(--trakia-text)] hover:bg-[var(--trakia-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-50"
-                type="button"
-                :disabled="!online"
-                @click="chooseSkipped(row)"
-              >
-                Marcar omitido
-              </button>
-            </div>
-
-            <div v-else-if="row.result?.status === 'skipped' && statusDrafts[row.rowKey] === undefined">
-              <button
-                class="mt-1 min-h-10 rounded-lg px-2 text-sm font-medium text-[var(--trakia-text-strong)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-50"
-                type="button"
-                :disabled="!online"
-                @click="choosePerformed(row)"
-              >
-                Cambiar a realizado
-              </button>
-            </div>
-
-            <form
-              v-else-if="
-                statusDrafts[row.rowKey] === 'performed' ||
-                (statusDrafts[row.rowKey] === undefined && row.result?.status === 'performed')
-              "
-              class="mt-2 space-y-2"
-              @submit.prevent="save(row)"
-            >
-              <p
-                v-if="statusDrafts[row.rowKey] === 'performed' && !row.result"
-                class="text-xs text-[var(--trakia-warning)]"
-              >
-                Revisa los valores antes de confirmarlos.
-              </p>
-              <div v-if="row.fields.length" class="grid grid-cols-2 gap-2">
-                <div v-for="field in row.fields" :key="field.key" class="min-w-0">
-                  <label
-                    class="block break-words text-sm font-medium text-[var(--trakia-text-strong)]"
-                    :for="`amrap-${row.rowKey}-${field.key}`"
-                  >
-                    {{ field.label }}<span v-if="field.unit"> ({{ field.unit }})</span>
-                  </label>
-                  <input
-                    :id="`amrap-${row.rowKey}-${field.key}`"
-                    class="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-[var(--trakia-border)] bg-[var(--trakia-surface)] px-3 text-base text-[var(--trakia-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-60"
-                    type="number"
-                    v-bind="actualMetricInputConstraints(field.key, { allowZeroReps: true })"
-                    inputmode="decimal"
-                    :value="inputValue(row, field)"
-                    :disabled="savingKey === row.rowKey || !online"
-                    @input="setMetric(row.rowKey, field.key, ($event.target as HTMLInputElement).value)"
-                  />
-                </div>
-              </div>
-              <p v-else class="text-sm text-[var(--trakia-muted)]">Sin métricas configuradas.</p>
-              <p v-if="errors[row.rowKey]" class="text-sm text-[var(--trakia-danger)]" role="alert">
-                {{ errors[row.rowKey] }}
-              </p>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  class="min-h-11 rounded-lg bg-[var(--trakia-save-action)] px-3 text-sm font-semibold text-[var(--trakia-text)] hover:bg-[var(--trakia-save-action-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-50"
-                  type="submit"
-                  :disabled="savingKey === row.rowKey || !online"
-                >
-                  {{ savingKey === row.rowKey ? 'Guardando…' : 'Confirmar realizado' }}
-                </button>
-                <button
-                  class="min-h-11 rounded-lg border border-[var(--trakia-border)] px-3 text-sm font-semibold text-[var(--trakia-text)] hover:bg-[var(--trakia-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-50"
-                  type="button"
-                  :disabled="savingKey === row.rowKey || !online"
-                  @click="chooseSkipped(row)"
-                >
-                  Marcar omitido
-                </button>
-              </div>
-              <button
-                v-if="statusDrafts[row.rowKey] !== undefined || hasMetricDraft(row)"
-                class="min-h-10 rounded-lg px-2 text-sm text-[var(--trakia-muted)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)]"
-                type="button"
-                @click="discardDraft(row)"
-              >
-                Descartar borrador
-              </button>
-            </form>
-
-            <form v-else-if="statusDrafts[row.rowKey] === 'skipped'" class="mt-2" @submit.prevent="save(row)">
-              <p class="text-xs text-[var(--trakia-warning)]">Borrador: omitir ejercicio.</p>
-              <p v-if="errors[row.rowKey]" class="mt-1 text-sm text-[var(--trakia-danger)]" role="alert">
-                {{ errors[row.rowKey] }}
-              </p>
-              <div class="mt-2 grid grid-cols-2 gap-2">
-                <button
-                  class="min-h-11 rounded-lg bg-[var(--trakia-save-action)] px-3 text-sm font-semibold text-[var(--trakia-text)] hover:bg-[var(--trakia-save-action-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-50"
-                  type="submit"
-                  :disabled="savingKey === row.rowKey || !online"
-                >
-                  {{ savingKey === row.rowKey ? 'Guardando…' : 'Confirmar omisión' }}
-                </button>
-                <button
-                  class="min-h-11 rounded-lg border border-[var(--trakia-border)] px-3 text-sm font-semibold text-[var(--trakia-text)] hover:bg-[var(--trakia-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:opacity-50"
-                  type="button"
-                  :disabled="savingKey === row.rowKey"
-                  @click="discardDraft(row)"
-                >
-                  Descartar
-                </button>
-              </div>
-            </form>
           </li>
         </ul>
       </li>
     </ol>
-  </section>
+    <p v-if="statusMessage" class="text-sm text-[var(--trakia-text-strong)]" role="status">
+      {{ statusMessage }}
+    </p>
+    <button
+      class="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--trakia-border)] bg-[var(--trakia-surface-raised)] px-4 py-2 text-sm font-semibold text-[var(--trakia-text)] hover:border-[var(--trakia-muted-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)] disabled:cursor-not-allowed disabled:opacity-50"
+      type="submit"
+      :disabled="saving || !online || !hasChanges"
+    >
+      {{ saving ? 'Guardando…' : 'Guardar métricas' }}
+    </button>
+  </form>
 </template>

@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common'
 import {
   WorkoutExecutionOpenQuerySchema,
+  WorkoutSnapshotExerciseEnrichmentPathParamsSchema,
   WorkoutExecutionClosedSessionsQuerySchema,
   WorkoutExecutionClosedSessionsResponseSchema,
   WorkoutExecutionLegacyRequestQuerySchema,
@@ -31,6 +32,8 @@ import {
   WorkoutExecutionResultMetricsRequestSchema,
   WorkoutExecutionWorkTimerStartRequestSchema,
   WorkoutExecutionWorkTimerStartResponseSchema,
+  WorkoutExecutionExerciseSelectionsRequestSchema,
+  WorkoutExecutionExerciseSelectionsResponseSchema,
   WorkoutExecutionCircuitRoundPathParamsSchema,
   WorkoutExecutionCircuitRoundRequestSchema,
   WorkoutExecutionCircuitRoundResponseSchema,
@@ -58,6 +61,7 @@ import {
   WorkoutExecutionSessionProtectedError,
   WorkoutExecutionPlannedDateMismatchError,
   WorkoutExecutionSnapshotInvalidError,
+  WorkoutExecutionSnapshotExerciseNotFoundError,
   WorkoutExecutionStartService,
   WorkoutExecutionClosedError,
   WorkoutExecutionResultConflictError,
@@ -99,6 +103,25 @@ export class WorkoutsController {
     const userId = authenticatedUserId(request)
     try {
       return WorkoutExecutionOpenResponseSchema.parse(await this.starts.findOpen(userId))
+    } catch (error) {
+      throw toHttpException(error)
+    }
+  }
+
+  @Get(':executionId/exercises/:exerciseKey/enrichment')
+  async findSnapshotExerciseEnrichment(
+    @Req() request: AuthenticatedWorkoutRequest,
+    @Param() params: unknown,
+  ) {
+    const parsed = WorkoutSnapshotExerciseEnrichmentPathParamsSchema.safeParse(params)
+    if (!parsed.success) throw invalidRequest()
+    const userId = authenticatedUserId(request)
+    try {
+      return await this.starts.findSnapshotExerciseEnrichment(
+        userId,
+        parsed.data.executionId,
+        parsed.data.exerciseKey,
+      )
     } catch (error) {
       throw toHttpException(error)
     }
@@ -151,6 +174,26 @@ export class WorkoutsController {
     try {
       return WorkoutExecutionResultResponseSchema.parse(
         await this.starts.recordResult(userId, path.data.executionId, input.data),
+      )
+    } catch (error) {
+      throw toHttpException(error)
+    }
+  }
+
+  @Put(':executionId/exercise-selections')
+  @HttpCode(200)
+  async updateExerciseSelections(
+    @Req() request: AuthenticatedWorkoutRequest,
+    @Param() params: unknown,
+    @Body() body: unknown,
+  ) {
+    const path = WorkoutExecutionResultPathParamsSchema.safeParse(params)
+    const input = WorkoutExecutionExerciseSelectionsRequestSchema.safeParse(body)
+    if (!path.success || !input.success) throw invalidRequest()
+    const userId = authenticatedUserId(request)
+    try {
+      return WorkoutExecutionExerciseSelectionsResponseSchema.parse(
+        await this.starts.updateExerciseSelections(userId, path.data.executionId, input.data),
       )
     } catch (error) {
       throw toHttpException(error)
@@ -402,6 +445,12 @@ function invalidRequest(): BadRequestException {
 }
 
 function toHttpException(error: unknown): HttpException {
+  if (error instanceof WorkoutExecutionSnapshotExerciseNotFoundError) {
+    return new NotFoundException({
+      code: 'NOT_FOUND',
+      message: 'No se encontró el ejercicio de la ejecución.',
+    })
+  }
   if (error instanceof WorkoutExecutionWorkNotStartedError) {
     return new HttpException(
       WorkoutExecutionStartErrorSchema.parse({ code: 'WORK_NOT_STARTED', message: error.message }),

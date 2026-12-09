@@ -58,7 +58,7 @@ test('HIIT changes after the start action stay in the existing timer and result 
 test('work state keeps the exercise, warm timer, phase label, and discreet next phase', () => {
   const activeSection = view.match(/<section v-if="flow\.activeTimer\.value"[\s\S]*?<\/section>/)?.[0]
   assert.ok(activeSection)
-  assert.match(view, /v-if="flow\.isWorking\.value && flow\.currentExercise\.value"/)
+  assert.match(view, /v-if="flow\.activeTimer\.value && flow\.currentExercise\.value"/)
   assert.match(activeSection, /phaseName\(flow\.currentPhase\.value\?\.type\)/)
   assert.match(activeSection, /Pausado/)
   assert.match(activeSection, /tabular-nums[^"]*text-\[var\(--trakia-text\)\]/)

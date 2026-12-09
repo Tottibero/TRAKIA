@@ -14,9 +14,11 @@ export function resolveAmrapRoundTargets(
   appearance: AmrapPlannedExercise,
   supportedMetrics: readonly ExerciseMetric[],
   roundIndex: number,
+  alternativeKey?: string,
 ): ExerciseTargets {
   const override = appearance.overridesByRound?.find(({ index }) => index === roundIndex)
   return resolveExerciseTargets(appearance, supportedMetrics, {
+    ...(alternativeKey ? { alternativeKey } : {}),
     ...(override ? { targetOverrides: override.targetOverrides } : {}),
   })
 }

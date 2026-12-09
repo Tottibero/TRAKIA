@@ -6,16 +6,34 @@ export {
   ExerciseCategorySchema,
   ExerciseDefinitionSchema,
   ExerciseExternalReferenceSchema,
+  ExerciseExternalReferencesSchema,
   ExerciseMetricSchema,
   ExerciseSchema,
+  WgerExerciseReferenceSchema,
+  YoutubeExerciseReferenceSchema,
 } from './exercises/exercise.js'
 export type {
   Exercise,
   ExerciseCategory,
   ExerciseDefinition,
   ExerciseExternalReference,
+  WgerExerciseReference,
+  YoutubeExerciseReference,
   ExerciseMetric,
 } from './exercises/exercise.js'
+export {
+  ExerciseEnrichmentPathParamsSchema,
+  ExerciseEnrichmentResponseSchema,
+  ExerciseEnrichmentStatusSchema,
+  WorkoutSnapshotExerciseEnrichmentPathParamsSchema,
+} from './exercises/exercise-enrichment.js'
+export type {
+  ExerciseEnrichmentPathParams,
+  ExerciseEnrichmentResponse,
+  ExerciseEnrichmentStatus,
+  ExerciseContentAttribution,
+  WorkoutSnapshotExerciseEnrichmentPathParams,
+} from './exercises/exercise-enrichment.js'
 export {
   ImportValidationIssueCodeSchema,
   ImportValidationIssueSchema,
@@ -114,6 +132,18 @@ export {
   WorkoutPauseSchema,
   WorkoutStatusSchema,
 } from './workout-executions/workout-execution.js'
+export {
+  WorkoutExerciseSelectionSchema,
+  WorkoutCircuitRoundExerciseSelectionSchema,
+  WorkoutExecutionExerciseSelectionsRequestSchema,
+  WorkoutExecutionExerciseSelectionsResponseSchema,
+} from './workout-executions/workout-execution-exercise-selections.js'
+export type {
+  WorkoutExerciseSelection,
+  WorkoutCircuitRoundExerciseSelection,
+  WorkoutExecutionExerciseSelectionsRequest,
+  WorkoutExecutionExerciseSelectionsResponse,
+} from './workout-executions/workout-execution-exercise-selections.js'
 export {
   WorkoutExecutionCloseRequestSchema,
   WorkoutExecutionCloseResponseSchema,

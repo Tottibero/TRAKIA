@@ -10,8 +10,11 @@ import {
   pauseWorkoutExecution,
   resumeWorkoutExecution,
   transitionWorkoutExecutionInterval,
+  updateWorkoutExecutionExerciseSelections,
 } from '../api/execution'
 import IntervalResultMetricsReview from '../components/IntervalResultMetricsReview.vue'
+import WorkoutExerciseSelectionPanel from '../components/WorkoutExerciseSelectionPanel.vue'
+import WorkoutExecutionExerciseMedia from '../components/WorkoutExecutionExerciseMedia.vue'
 import WorkoutExecutionSummary from '../components/WorkoutExecutionSummary.vue'
 import { invalidateTrainingPlanExecutionQueries } from '../execution-query-invalidation'
 import { createOnlineIntervalFlow } from '../online-interval-flow'
@@ -35,6 +38,7 @@ const flow = createOnlineIntervalFlow(
     pause: pauseWorkoutExecution,
     resume: resumeWorkoutExecution,
     close: closeWorkoutExecution,
+    updateExerciseSelections: updateWorkoutExecutionExerciseSelections,
     onExecutionChanged: () => void invalidateTrainingPlanExecutionQueries(queryClient),
   },
   props.requestId,
@@ -53,6 +57,12 @@ async function continueToNextBlock() {
     await router.replace(
       onlineExecutionBlockLocation(execution, nextBlock.value, props.requestId, sessionName),
     )
+}
+
+async function confirmInitialSelections(
+  selections: Array<{ plannedExerciseKey: string; exerciseKey: string }>,
+) {
+  if (await flow.confirmSelections(selections)) await flow.start()
 }
 let displayInterval: number | undefined
 
@@ -115,6 +125,26 @@ onBeforeUnmount(() => {
       </p>
 
       <section
+        v-else-if="flow.execution.value && flow.currentBlock.value && flow.needsInitialSelection.value"
+        class="space-y-5 pt-1"
+      >
+        <WorkoutExerciseSelectionPanel
+          :execution-id="flow.execution.value.id"
+          block-name="HIIT"
+          :groups="flow.selectionGroups.value"
+          :context-rows="flow.passiveRestRows.value"
+          :disabled="!flow.isOnline.value"
+          :saving="flow.isSavingSelection.value"
+          :error="Boolean(flow.errorMessage.value)"
+          :error-message="flow.errorMessage.value ?? undefined"
+          button-label="Confirmar y empezar"
+          display-heading
+          show-group-titles
+          @confirm="confirmInitialSelections"
+        />
+      </section>
+
+      <section
         v-else-if="flow.execution.value && flow.currentBlock.value && !flow.canClose.value"
         class="space-y-4 pt-1"
       >
@@ -124,12 +154,30 @@ onBeforeUnmount(() => {
             Intervalo {{ flow.cycleIndex.value }} de {{ flow.currentBlock.value.cycles }}
           </h1>
           <h2
-            v-if="flow.isWorking.value && flow.currentExercise.value"
+            v-if="flow.activeTimer.value && flow.currentExercise.value"
             class="mt-1 max-w-full break-words text-xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]"
           >
             {{ flow.currentExercise.value }}
           </h2>
+          <div
+            v-if="flow.activeTimer.value && flow.currentExerciseTargets.value.length"
+            class="mt-2 flex flex-wrap justify-center gap-2"
+          >
+            <span
+              v-for="(target, index) in flow.currentExerciseTargets.value"
+              :key="`${target}-${index}`"
+              class="inline-flex min-h-8 items-center rounded-full border border-[var(--trakia-border)] bg-[var(--trakia-surface-raised)] px-3 py-1 text-sm font-medium leading-tight text-[var(--trakia-text)]"
+            >
+              {{ target }}
+            </span>
+          </div>
         </header>
+
+        <WorkoutExecutionExerciseMedia
+          v-if="flow.activeTimer.value && flow.currentExerciseMedia.value && flow.execution.value"
+          :execution-id="flow.execution.value.id"
+          :exercise="flow.currentExerciseMedia.value"
+        />
 
         <section v-if="!flow.activeTimer.value" class="flex flex-col items-center gap-3 text-center">
           <h2
@@ -145,6 +193,20 @@ onBeforeUnmount(() => {
           >
             {{ flow.currentPhase.value.windowSeconds }} s
           </span>
+          <div v-if="flow.currentExerciseTargets.value.length" class="flex flex-wrap justify-center gap-2">
+            <span
+              v-for="(target, index) in flow.currentExerciseTargets.value"
+              :key="`${target}-${index}`"
+              class="inline-flex min-h-8 items-center rounded-full border border-[var(--trakia-border)] bg-[var(--trakia-surface-raised)] px-3 py-1 text-sm font-medium leading-tight text-[var(--trakia-text)]"
+            >
+              {{ target }}
+            </span>
+          </div>
+          <WorkoutExecutionExerciseMedia
+            v-if="flow.currentExerciseMedia.value && flow.execution.value"
+            :execution-id="flow.execution.value.id"
+            :exercise="flow.currentExerciseMedia.value"
+          />
         </section>
 
         <section v-if="flow.activeTimer.value" class="space-y-2 text-center" aria-label="Fase HIIT actual">

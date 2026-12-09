@@ -53,3 +53,12 @@ test('continue and close actions keep the existing pending-metrics gate and TRAK
   assert.match(view, /Cerrar entrenamiento/)
   assert.doesNotMatch(view, /lime/)
 })
+
+test('HIIT offers joint alternative selection before start and shows effective phase objectives', () => {
+  assert.match(view, /import WorkoutExerciseSelectionPanel/)
+  assert.match(view, /flow\.needsInitialSelection\.value/)
+  assert.match(view, /@confirm="confirmInitialSelections"/)
+  assert.match(view, /button-label="Confirmar y empezar"/)
+  assert.match(view, /flow\.currentExerciseTargets\.value/)
+  assert.match(view, /:context-rows="flow\.passiveRestRows\.value"/)
+})

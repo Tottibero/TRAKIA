@@ -198,6 +198,88 @@ test('routes fixed-round circuits to the online circuit runner', () => {
   })
 })
 
+test('a completed round opens an individual next-round change while preserving the rest timer and results', async () => {
+  const current = execution({
+    count: 2,
+    rounds: 2,
+    circuitRounds: [
+      {
+        blockKey: 'rounds',
+        roundIndex: 1,
+        startedAt: new Date(startedAt - 40_000).toISOString(),
+        finishedAt: new Date(startedAt - 5_000).toISOString(),
+        activeSeconds: 35,
+        exerciseSelections: [
+          { plannedExerciseKey: 'exercise-1', exerciseKey: 'movement-1' },
+          { plannedExerciseKey: 'exercise-2', exerciseKey: 'movement-2' },
+        ],
+      },
+    ],
+    results: [
+      {
+        type: 'circuit',
+        id: randomUUID(),
+        blockKey: 'rounds',
+        plannedExerciseKey: 'exercise-1',
+        actualExerciseKey: 'movement-1',
+        round: { kind: 'planned', roundIndex: 1 },
+        status: 'performed',
+        actualMetrics: { reps: 8 },
+      },
+      {
+        type: 'circuit',
+        id: randomUUID(),
+        blockKey: 'rounds',
+        plannedExerciseKey: 'exercise-2',
+        actualExerciseKey: 'movement-2',
+        round: { kind: 'planned', roundIndex: 1 },
+        status: 'performed',
+        actualMetrics: { reps: 9 },
+      },
+    ],
+    activeTimer: {
+      kind: 'circuitRest',
+      blockKey: 'rounds',
+      roundIndex: 1,
+      startedAt: new Date(startedAt - 5_000).toISOString(),
+    },
+  })
+  current.snapshot.session.blocks[0].exercises[0].alternatives = [
+    { key: 'incline', exerciseKey: 'incline-press', targetOverrides: { reps: 12 } },
+  ]
+  current.snapshot.session.blocks[0].exercises[0].overridesByRound.push({
+    index: 2,
+    targetOverrides: { reps: 6 },
+  })
+  current.snapshot.exercises.push({
+    key: 'incline-press',
+    name: 'Press inclinado',
+    category: 'strength',
+    supportedMetrics: ['reps'],
+  })
+  const testFlow = harness(
+    { getOpen: async () => ({ state: 'open', execution: { requestId: randomUUID(), execution: current } }) },
+    2,
+  )
+  await testFlow.flow.recover()
+  testFlow.flow.setOnline(true)
+
+  assert.equal(testFlow.flow.canChangeExercise.value, true)
+  assert.equal(testFlow.flow.entries.value[0].saved, undefined)
+  assert.equal(testFlow.flow.entries.value[0].targets[0].value, 6)
+  assert.equal(testFlow.flow.fields['exercise-1'], undefined)
+  testFlow.flow.execution.value = {
+    ...testFlow.flow.execution.value,
+    exerciseSelections: [
+      { blockKey: 'rounds', plannedExerciseKey: 'exercise-1', exerciseKey: 'incline-press' },
+    ],
+  }
+  assert.equal(testFlow.flow.entries.value[0].exercise.name, 'Press inclinado')
+  assert.equal(testFlow.flow.entries.value[0].targets[0].value, 6)
+  assert.equal(testFlow.flow.activeTimer.value.startedAt, current.activeTimer.startedAt)
+  assert.equal(testFlow.flow.execution.value.results[0].actualExerciseKey, 'movement-1')
+})
+
 test('supports supersets, triseries, and larger circuits through one ordered dynamic list', async () => {
   for (const count of [2, 3, 5]) {
     const testFlow = harness({}, count)
@@ -316,6 +398,7 @@ test('recovery keeps a saved result and recoverable draft ahead of planned targe
 
 test('circuit view uses semantic target pills, hides internal identifiers, and gates the result form', () => {
   assert.match(circuitView, /onlineCircuitModalityLabel\(flow\.entries\.value\.length\)/)
+  assert.match(circuitView, /:block-name="modalityLabel"/)
   assert.match(circuitView, /Ronda \{\{ flow\.roundIndex\.value \}\} de/)
   assert.match(exerciseList, /metricPillColorClass\(target\.metric\)/)
   assert.match(circuitView, /v-if="resultStage"/)

@@ -12,6 +12,7 @@ import {
   WorkoutExecutionCircuitRoundConflictError,
   WorkoutExecutionWorkNotStartedError,
   WorkoutExecutionSessionProtectedError,
+  WorkoutExecutionSessionNotFoundError,
   WorkoutExecutionPlannedDateMismatchError,
   WorkoutExecutionStartService,
 } from '../dist/modules/workouts/workout-execution-start.service.js'
@@ -51,8 +52,10 @@ function createHarness({
   initiallyOpen = false,
   plannedSession = session,
   exerciseCategories = {},
+  exerciseExternalReferences = {},
 } = {}) {
   const calls = []
+  const enrichmentCalls = []
   const rows = []
   let restElapsedMs = 90_000
   const repository = {
@@ -141,13 +144,28 @@ function createHarness({
           : exerciseCategories[key] === 'functional'
             ? ['reps', 'duration', 'rpe']
             : ['reps', 'weight'],
+      externalReferences: exerciseExternalReferences[key],
     }),
   }
-  const service = new WorkoutExecutionStartService(repository, dataSource, protection, plans, exercises)
+  const enrichment = {
+    findForSnapshotExercise: async (...args) => {
+      enrichmentCalls.push(args)
+      throw new Error('not expected during start')
+    },
+  }
+  const service = new WorkoutExecutionStartService(
+    repository,
+    dataSource,
+    protection,
+    plans,
+    exercises,
+    enrichment,
+  )
   recordsByService.set(service, rows)
   return {
     calls,
     rows,
+    enrichmentCalls,
     setRestElapsedMs: (milliseconds) => {
       restElapsedMs = milliseconds
     },
@@ -252,6 +270,356 @@ test('opening leaves work unstarted; the first set atomically starts work and is
   assert.equal(replay.replayed, true)
 })
 
+test('exercise selection is owner-scoped, snapshot-validated, atomic per request and idempotent', async () => {
+  const optionsSession = {
+    ...session,
+    blocks: [
+      {
+        ...session.blocks[0],
+        exercises: [
+          {
+            ...session.blocks[0].exercises[0],
+            targets: { weight: 100 },
+            alternatives: [
+              { key: 'goblet', exerciseKey: 'goblet-squat' },
+              { key: 'front', exerciseKey: 'front-squat' },
+              { key: 'machine', exerciseKey: 'machine-squat' },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  const { rows, service, calls } = createHarness({
+    plannedSession: optionsSession,
+    exerciseCategories: { 'front-squat': 'cardio' },
+  })
+  const opened = await service.start(userId, request)
+  const input = {
+    blockKey: 'main',
+    selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'machine-squat' }],
+  }
+  const first = await service.updateExerciseSelections(userId, opened.execution.id, input)
+  assert.deepEqual(first.exerciseSelections, [
+    { blockKey: 'main', plannedExerciseKey: 'squat', exerciseKey: 'machine-squat' },
+  ])
+  assert.deepEqual(rows[0].exerciseSelections, first.exerciseSelections)
+  const saveCount = calls.filter((call) => call === 'save').length
+  const replay = await service.updateExerciseSelections(userId, opened.execution.id, input)
+  assert.deepEqual(replay, first)
+  assert.equal(calls.filter((call) => call === 'save').length, saveCount)
+  assert.deepEqual(
+    (await service.findOpen(userId)).execution.execution.exerciseSelections,
+    first.exerciseSelections,
+  )
+  await assert.rejects(
+    service.updateExerciseSelections('another-owner', opened.execution.id, input),
+    WorkoutExecutionSessionNotFoundError,
+  )
+  for (const invalid of [
+    { blockKey: 'missing', selections: input.selections },
+    { blockKey: 'main', selections: [{ plannedExerciseKey: 'missing', exerciseKey: 'goblet-squat' }] },
+    { blockKey: 'main', selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'foreign-exercise' }] },
+  ]) {
+    await assert.rejects(
+      service.updateExerciseSelections(userId, opened.execution.id, invalid),
+      WorkoutExecutionResultInvalidError,
+    )
+  }
+  rows[0].status = 'completed'
+  await assert.rejects(
+    service.updateExerciseSelections(userId, opened.execution.id, input),
+    /Results can only be added to an open workout execution/,
+  )
+})
+
+test('HIIT selections persist per phase, lock at first start, and selected exercise reaches active results only', async () => {
+  const hiitSession = {
+    ...session,
+    blocks: [
+      {
+        type: 'intervals',
+        key: 'hiit',
+        cycles: 1,
+        phases: [
+          {
+            type: 'work',
+            key: 'work',
+            windowSeconds: 30,
+            exercise: {
+              key: 'work-appearance',
+              exerciseKey: 'burpee',
+              targets: { duration: 30 },
+              alternatives: [
+                { key: 'bike-work', exerciseKey: 'air-bike', targetOverrides: { duration: 35 } },
+              ],
+            },
+          },
+          {
+            type: 'rest',
+            key: 'active-rest',
+            windowSeconds: 40,
+            exercise: {
+              key: 'active-rest-appearance',
+              exerciseKey: 'walk',
+              targets: { duration: 40 },
+              alternatives: [
+                { key: 'bike-rest', exerciseKey: 'air-bike', targetOverrides: { duration: 25 } },
+              ],
+            },
+          },
+          { type: 'rest', key: 'passive-rest', windowSeconds: 15 },
+        ],
+      },
+    ],
+  }
+  const { rows, service } = createHarness({
+    plannedSession: hiitSession,
+    exerciseCategories: { burpee: 'cardio', 'air-bike': 'cardio', walk: 'cardio' },
+  })
+  const opened = await service.start(userId, request)
+  await assert.rejects(
+    service.transitionInterval(userId, opened.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'work',
+      action: 'start',
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  const selections = [
+    { plannedExerciseKey: 'work-appearance', exerciseKey: 'air-bike' },
+    { plannedExerciseKey: 'active-rest-appearance', exerciseKey: 'air-bike' },
+  ]
+  await assert.rejects(
+    service.updateExerciseSelections(userId, opened.execution.id, {
+      blockKey: 'hiit',
+      selections: selections.slice(0, 1),
+    }),
+    WorkoutExecutionResultInvalidError,
+  )
+  await assert.rejects(
+    service.updateExerciseSelections(userId, opened.execution.id, {
+      blockKey: 'hiit',
+      selections: [{ plannedExerciseKey: 'work-appearance', exerciseKey: 'unknown-exercise' }],
+    }),
+    WorkoutExecutionResultInvalidError,
+  )
+  const confirmed = await service.updateExerciseSelections(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    selections,
+  })
+  assert.deepEqual(
+    confirmed.exerciseSelections.map(({ plannedExerciseKey, exerciseKey }) => [
+      plannedExerciseKey,
+      exerciseKey,
+    ]),
+    [
+      ['active-rest-appearance', 'air-bike'],
+      ['work-appearance', 'air-bike'],
+    ],
+  )
+  assert.equal(rows[0].snapshot.session.blocks[0].phases[0].windowSeconds, 30)
+
+  const start = await service.transitionInterval(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    cycleIndex: 1,
+    phaseKey: 'work',
+    action: 'start',
+  })
+  assert.equal(start.execution.activeTimer.kind, 'intervalWork')
+  await assert.rejects(
+    service.updateExerciseSelections(userId, opened.execution.id, {
+      blockKey: 'hiit',
+      selections: [
+        { plannedExerciseKey: 'work-appearance', exerciseKey: 'burpee' },
+        { plannedExerciseKey: 'active-rest-appearance', exerciseKey: 'walk' },
+      ],
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+
+  rows[0].activeTimer.startedAt = '2026-11-16T09:59:30.000Z'
+  await service.transitionInterval(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    cycleIndex: 1,
+    phaseKey: 'work',
+    action: 'advance',
+  })
+  rows[0].activeTimer.startedAt = '2026-11-16T09:59:20.000Z'
+  await service.transitionInterval(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    cycleIndex: 1,
+    phaseKey: 'active-rest',
+    action: 'advance',
+  })
+  rows[0].activeTimer.startedAt = '2026-11-16T09:59:45.000Z'
+  await service.transitionInterval(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    cycleIndex: 1,
+    phaseKey: 'passive-rest',
+    action: 'advance',
+  })
+
+  assert.deepEqual(
+    rows[0].results.map(({ phaseKey, status, actualExerciseKey, activeSeconds }) => ({
+      phaseKey,
+      status,
+      actualExerciseKey,
+      activeSeconds,
+    })),
+    [
+      { phaseKey: 'work', status: 'completed', actualExerciseKey: 'air-bike', activeSeconds: 30 },
+      { phaseKey: 'active-rest', status: 'performed', actualExerciseKey: 'air-bike', activeSeconds: 40 },
+    ],
+  )
+  const activeRestResult = rows[0].results.find(({ phaseKey }) => phaseKey === 'active-rest')
+  const activeRestMetrics = await service.recordResultMetrics(
+    userId,
+    opened.execution.id,
+    activeRestResult.id,
+    {
+      actualMetrics: { rpe: 2 },
+    },
+  )
+  assert.deepEqual(activeRestMetrics.result.actualMetrics, { rpe: 2 })
+  assert.equal(activeRestMetrics.result.actualExerciseKey, 'air-bike')
+  assert.equal(
+    rows[0].results.some(({ phaseKey }) => phaseKey === 'passive-rest'),
+    false,
+  )
+})
+
+test('selected strength exercise is captured by each timer and historical results do not change', async () => {
+  const twoSets = {
+    ...session,
+    blocks: [
+      {
+        ...session.blocks[0],
+        exercises: [{ ...session.blocks[0].exercises[0], sets: 2 }],
+        restBetweenSetsSeconds: 60,
+      },
+    ],
+  }
+  const { rows, service } = createHarness({ plannedSession: twoSets })
+  const started = await startAndBegin(service)
+  assert.equal(rows[0].activeTimer, null)
+  await service.updateExerciseSelections(userId, started.execution.id, {
+    blockKey: 'main',
+    selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' }],
+  })
+  const firstTimerRequest = {
+    resultId: 'd1710fc3-3ea4-42a4-99ca-a3ae4b8e225d',
+    blockKey: 'main',
+    plannedExerciseKey: 'squat',
+    unit: { kind: 'planned', setIndex: 1 },
+  }
+  const firstTimer = await service.startWorkTimer(userId, started.execution.id, firstTimerRequest)
+  assert.equal(firstTimer.activeTimer.actualExerciseKey, 'goblet-squat')
+  const repeatedSelection = await service.updateExerciseSelections(userId, started.execution.id, {
+    blockKey: 'main',
+    selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' }],
+  })
+  assert.equal(repeatedSelection.exerciseSelections[0].exerciseKey, 'goblet-squat')
+  await assert.rejects(
+    service.updateExerciseSelections(userId, started.execution.id, {
+      blockKey: 'main',
+      selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'back-squat' }],
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  await assert.rejects(
+    service.recordResult(userId, started.execution.id, {
+      result: {
+        type: 'sets',
+        id: firstTimerRequest.resultId,
+        blockKey: 'main',
+        plannedExerciseKey: 'squat',
+        unit: firstTimerRequest.unit,
+        actualExerciseKey: 'back-squat',
+        status: 'performed',
+      },
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  const firstResult = await service.recordResult(userId, started.execution.id, {
+    result: {
+      type: 'sets',
+      id: firstTimerRequest.resultId,
+      blockKey: 'main',
+      plannedExerciseKey: 'squat',
+      unit: firstTimerRequest.unit,
+      actualExerciseKey: firstTimer.activeTimer.actualExerciseKey,
+      status: 'performed',
+    },
+  })
+  await service.recordResultMetrics(userId, started.execution.id, firstTimerRequest.resultId, {
+    actualMetrics: { reps: 10, weightKg: 20 },
+  })
+  await service.updateExerciseSelections(userId, started.execution.id, {
+    blockKey: 'main',
+    selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'back-squat' }],
+  })
+  const secondTimer = await service.startWorkTimer(userId, started.execution.id, {
+    ...firstTimerRequest,
+    resultId: '25aab22d-2bdd-40fc-9e0d-f13041c29485',
+    unit: { kind: 'planned', setIndex: 2 },
+  })
+  assert.equal(secondTimer.activeTimer.actualExerciseKey, 'back-squat')
+  assert.equal(rows[0].results[0].actualExerciseKey, firstResult.result.actualExerciseKey)
+  assert.equal(rows[0].results[0].actualExerciseKey, 'goblet-squat')
+})
+
+test('result metrics are checked against the selected exercise snapshot', async () => {
+  const cardioSession = {
+    ...session,
+    blocks: [
+      {
+        ...session.blocks[0],
+        exercises: [
+          {
+            ...session.blocks[0].exercises[0],
+            alternatives: [{ key: 'bike', exerciseKey: 'stationary-bike' }],
+          },
+        ],
+      },
+    ],
+  }
+  const { service } = createHarness({
+    plannedSession: cardioSession,
+    exerciseCategories: { 'stationary-bike': 'cardio' },
+  })
+  const started = await startAndBegin(service)
+  await service.updateExerciseSelections(userId, started.execution.id, {
+    blockKey: 'main',
+    selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'stationary-bike' }],
+  })
+  const request = {
+    resultId: randomUUID(),
+    blockKey: 'main',
+    plannedExerciseKey: 'squat',
+    unit: { kind: 'planned', setIndex: 1 },
+  }
+  const timer = await service.startWorkTimer(userId, started.execution.id, request)
+  await service.recordResult(userId, started.execution.id, {
+    result: {
+      type: 'sets',
+      id: request.resultId,
+      blockKey: 'main',
+      plannedExerciseKey: 'squat',
+      unit: request.unit,
+      actualExerciseKey: timer.activeTimer.actualExerciseKey,
+      status: 'performed',
+    },
+  })
+  await assert.rejects(
+    service.recordResultMetrics(userId, started.execution.id, request.resultId, {
+      actualMetrics: { reps: 8 },
+    }),
+    WorkoutExecutionResultInvalidError,
+  )
+})
+
 test('online circuit rounds persist one duration for N exercises and gate the next round on all results and rest', async () => {
   const circuitSession = {
     type: 'session',
@@ -318,6 +686,319 @@ test('online circuit rounds persist one duration for N exercises and gate the ne
   assert.equal(rows[0].results.length, 3)
 })
 
+test('fixed-round exercise choices are captured per appearance, locked for partial rounds and reusable between rounds', async () => {
+  const circuitSession = {
+    type: 'session',
+    key: 'monday',
+    date: today,
+    blocks: [
+      {
+        type: 'circuit',
+        key: 'superset',
+        mode: 'rounds',
+        rounds: 2,
+        exercises: [
+          {
+            key: 'press',
+            exerciseKey: 'press',
+            alternatives: [{ key: 'incline', exerciseKey: 'incline-press' }],
+          },
+          {
+            key: 'row',
+            exerciseKey: 'row',
+            alternatives: [{ key: 'cable', exerciseKey: 'cable-row' }],
+          },
+          {
+            key: 'squat',
+            exerciseKey: 'squat',
+            alternatives: [{ key: 'goblet', exerciseKey: 'goblet-squat' }],
+          },
+        ],
+      },
+    ],
+  }
+  const { rows, service } = createHarness({ plannedSession: circuitSession })
+  const started = await startAndBegin(service)
+  await service.updateExerciseSelections(userId, started.execution.id, {
+    blockKey: 'superset',
+    selections: [
+      { plannedExerciseKey: 'press', exerciseKey: 'incline-press' },
+      { plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+      { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+    ],
+  })
+  const first = { blockKey: 'superset', roundIndex: 1 }
+  const timer = await service.startCircuitRound(userId, started.execution.id, first)
+  assert.deepEqual(timer.execution.activeTimer.exerciseSelections, [
+    { plannedExerciseKey: 'press', exerciseKey: 'incline-press' },
+    { plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+    { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+  ])
+  await assert.rejects(
+    service.updateExerciseSelections(userId, started.execution.id, {
+      blockKey: 'superset',
+      selections: [{ plannedExerciseKey: 'press', exerciseKey: 'press' }],
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  await service.finishCircuitRound(userId, started.execution.id, first)
+  const resultId = randomUUID()
+  await assert.rejects(
+    service.recordResult(userId, started.execution.id, {
+      result: {
+        type: 'circuit',
+        id: resultId,
+        blockKey: 'superset',
+        plannedExerciseKey: 'press',
+        actualExerciseKey: 'press',
+        round: { kind: 'planned', roundIndex: 1 },
+        status: 'performed',
+        actualMetrics: { reps: 8 },
+      },
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  await service.recordResult(userId, started.execution.id, {
+    result: {
+      type: 'circuit',
+      id: resultId,
+      blockKey: 'superset',
+      plannedExerciseKey: 'press',
+      actualExerciseKey: 'incline-press',
+      round: { kind: 'planned', roundIndex: 1 },
+      status: 'performed',
+      actualMetrics: { reps: 8 },
+    },
+  })
+  await assert.rejects(
+    service.updateExerciseSelections(userId, started.execution.id, {
+      blockKey: 'superset',
+      selections: [{ plannedExerciseKey: 'press', exerciseKey: 'press' }],
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  await service.recordResult(userId, started.execution.id, {
+    result: {
+      type: 'circuit',
+      id: randomUUID(),
+      blockKey: 'superset',
+      plannedExerciseKey: 'row',
+      actualExerciseKey: 'cable-row',
+      round: { kind: 'planned', roundIndex: 1 },
+      status: 'performed',
+      actualMetrics: { reps: 10 },
+    },
+  })
+  await service.recordResult(userId, started.execution.id, {
+    result: {
+      type: 'circuit',
+      id: randomUUID(),
+      blockKey: 'superset',
+      plannedExerciseKey: 'squat',
+      actualExerciseKey: 'goblet-squat',
+      round: { kind: 'planned', roundIndex: 1 },
+      status: 'performed',
+      actualMetrics: { reps: 12, weightKg: 20 },
+    },
+  })
+  await service.updateExerciseSelections(userId, started.execution.id, {
+    blockKey: 'superset',
+    selections: [{ plannedExerciseKey: 'press', exerciseKey: 'press' }],
+  })
+  assert.equal(rows[0].results[0].actualExerciseKey, 'incline-press')
+  const secondRound = await service.startCircuitRound(userId, started.execution.id, {
+    blockKey: 'superset',
+    roundIndex: 2,
+  })
+  assert.deepEqual(secondRound.execution.activeTimer.exerciseSelections, [
+    { plannedExerciseKey: 'press', exerciseKey: 'press' },
+    { plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+    { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+  ])
+})
+
+test('AMRAP requires every appearance to be confirmed before start and locks choices for the running block', async () => {
+  const amrapSession = {
+    type: 'session',
+    key: 'monday',
+    date: today,
+    blocks: [
+      {
+        type: 'circuit',
+        key: 'amrap',
+        mode: 'amrap',
+        maxDurationSeconds: 60,
+        exercises: [
+          { key: 'row', exerciseKey: 'row', alternatives: [{ key: 'cable', exerciseKey: 'cable-row' }] },
+          {
+            key: 'squat',
+            exerciseKey: 'squat',
+            alternatives: [{ key: 'goblet', exerciseKey: 'goblet-squat' }],
+          },
+        ],
+      },
+    ],
+  }
+  const { rows, service, calls } = createHarness({ plannedSession: amrapSession })
+  const started = await startAndBegin(service)
+  const start = { blockKey: 'amrap', action: 'start' }
+  await assert.rejects(
+    service.transitionAmrap(userId, started.execution.id, start),
+    WorkoutExecutionResultConflictError,
+  )
+  assert.equal(rows[0].amrap, undefined)
+  await service.updateExerciseSelections(userId, started.execution.id, {
+    blockKey: 'amrap',
+    selections: [
+      { plannedExerciseKey: 'row', exerciseKey: 'cable-row' },
+      { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+    ],
+  })
+  const running = await service.transitionAmrap(userId, started.execution.id, start)
+  assert.equal(running.execution.amrap.blockKey, 'amrap')
+  assert.equal(running.execution.exerciseSelections.length, 2)
+  await assert.rejects(
+    service.updateExerciseSelections(userId, started.execution.id, {
+      blockKey: 'amrap',
+      selections: [{ plannedExerciseKey: 'row', exerciseKey: 'row' }],
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  const savesBeforeRound = calls.filter((call) => call === 'save').length
+  const round = { blockKey: 'amrap', action: 'completeRound', roundIndex: 1 }
+  const confirmed = await service.transitionAmrap(userId, started.execution.id, round)
+  assert.equal(confirmed.execution.amrap.rounds.length, 1)
+  assert.equal(confirmed.execution.results.length, 2)
+  assert.deepEqual(
+    confirmed.execution.results.map(({ plannedExerciseKey, actualExerciseKey, actualMetrics }) => ({
+      plannedExerciseKey,
+      actualExerciseKey,
+      actualMetrics,
+    })),
+    [
+      { plannedExerciseKey: 'row', actualExerciseKey: 'cable-row', actualMetrics: undefined },
+      { plannedExerciseKey: 'squat', actualExerciseKey: 'goblet-squat', actualMetrics: undefined },
+    ],
+  )
+  assert.equal(calls.filter((call) => call === 'save').length, savesBeforeRound + 1)
+  const replay = await service.transitionAmrap(userId, started.execution.id, round)
+  assert.equal(replay.replayed, true)
+  assert.equal(rows[0].results.length, 2)
+  assert.equal(calls.filter((call) => call === 'save').length, savesBeforeRound + 1)
+
+  // Recover a complete round persisted by an older client without its result rows.
+  const timerBeforeReconciliation = structuredClone(rows[0].amrap)
+  rows[0].results.pop()
+  const recoveredRound = await service.transitionAmrap(userId, started.execution.id, {
+    blockKey: 'amrap',
+    action: 'saveFinalRound',
+    roundIndex: 1,
+    performedExerciseKeys: ['row', 'squat'],
+  })
+  assert.equal(recoveredRound.execution.amrap.rounds.length, 1)
+  assert.equal(recoveredRound.execution.results.length, 2)
+  assert.equal(recoveredRound.execution.results.at(-1).actualMetrics, undefined)
+  assert.deepEqual(recoveredRound.execution.amrap, timerBeforeReconciliation)
+  assert.equal(
+    (
+      await service.transitionAmrap(userId, started.execution.id, {
+        blockKey: 'amrap',
+        action: 'saveFinalRound',
+        roundIndex: 1,
+        performedExerciseKeys: ['row', 'squat'],
+      })
+    ).replayed,
+    true,
+  )
+  await assert.rejects(
+    service.transitionAmrap('another-owner', started.execution.id, round),
+    WorkoutExecutionSessionNotFoundError,
+  )
+  rows[0].amrap.startedAt = '2026-11-16T09:59:50.000Z'
+  await service.transitionAmrap(userId, started.execution.id, { blockKey: 'amrap', action: 'finish' })
+  const confirmedRow = rows[0].results.find(({ plannedExerciseKey }) => plannedExerciseKey === 'row')
+  await assert.rejects(
+    service.recordResult(userId, started.execution.id, {
+      result: {
+        type: 'circuit',
+        id: confirmedRow.id,
+        blockKey: 'amrap',
+        plannedExerciseKey: 'row',
+        actualExerciseKey: 'row',
+        round: { kind: 'amrap', roundIndex: 1 },
+        status: 'performed',
+        actualMetrics: { reps: 8 },
+      },
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  const result = await service.recordResult(userId, started.execution.id, {
+    result: {
+      type: 'circuit',
+      id: confirmedRow.id,
+      blockKey: 'amrap',
+      plannedExerciseKey: 'row',
+      actualExerciseKey: 'cable-row',
+      round: { kind: 'amrap', roundIndex: 1 },
+      status: 'performed',
+      actualMetrics: { reps: 8 },
+    },
+  })
+  assert.equal(result.result.actualExerciseKey, 'cable-row')
+  assert.deepEqual(result.result.actualMetrics, { reps: 8 })
+  const partialRoundInput = {
+    blockKey: 'amrap',
+    action: 'saveFinalRound',
+    roundIndex: 2,
+    performedExerciseKeys: ['row'],
+  }
+  const partial = await service.transitionAmrap(userId, started.execution.id, partialRoundInput)
+  assert.equal(partial.execution.amrap.rounds.length, 1)
+  assert.equal(
+    partial.execution.results.filter(({ round }) => round.kind === 'amrap' && round.roundIndex === 2).length,
+    1,
+  )
+  assert.equal(partial.execution.results.at(-1).actualMetrics, undefined)
+  const partialReplay = await service.transitionAmrap(userId, started.execution.id, partialRoundInput)
+  assert.equal(partialReplay.replayed, true)
+  assert.equal(rows[0].results.length, 3)
+  const fullFinalRound = await service.transitionAmrap(userId, started.execution.id, {
+    ...partialRoundInput,
+    performedExerciseKeys: ['row', 'squat'],
+  })
+  assert.equal(fullFinalRound.execution.amrap.rounds.length, 2)
+  assert.equal(
+    fullFinalRound.execution.results.filter(({ round }) => round.kind === 'amrap' && round.roundIndex === 2)
+      .length,
+    2,
+  )
+  assert.ok(
+    fullFinalRound.execution.results
+      .filter(({ round }) => round.kind === 'amrap' && round.roundIndex === 2)
+      .every(({ actualMetrics }) => actualMetrics === undefined),
+  )
+  const fullReplay = await service.transitionAmrap(userId, started.execution.id, {
+    ...partialRoundInput,
+    performedExerciseKeys: ['row', 'squat'],
+  })
+  assert.equal(fullReplay.replayed, true)
+  await assert.rejects(
+    service.recordResult(userId, started.execution.id, {
+      result: {
+        type: 'circuit',
+        id: rows[0].results.find(({ plannedExerciseKey }) => plannedExerciseKey === 'squat').id,
+        blockKey: 'amrap',
+        plannedExerciseKey: 'squat',
+        actualExerciseKey: 'goblet-squat',
+        round: { kind: 'amrap', roundIndex: 1 },
+        status: 'performed',
+        actualMetrics: { durationSeconds: 30 },
+      },
+    }),
+    WorkoutExecutionResultInvalidError,
+  )
+})
+
 const request = { requestId, planId, sessionId }
 
 async function startAndBegin(service, user = userId, input = request, clock) {
@@ -374,6 +1055,44 @@ test('start reserves a backend snapshot after account and shared session locks w
   assert.ok(
     calls.findIndex((call) => Array.isArray(call) && call[0] === 'session-lock') < calls.indexOf('save'),
   )
+})
+
+test('new snapshots preserve external references and do not query wger during start', async () => {
+  const references = {
+    'back-squat': [
+      { provider: 'wger', externalId: 73 },
+      { provider: 'youtube', videoUrl: 'https://youtu.be/abcdefghijk' },
+    ],
+  }
+  const { service, enrichmentCalls } = createHarness({ exerciseExternalReferences: references })
+  const result = await service.start(userId, request)
+  const squat = result.execution.snapshot.exercises.find(({ key }) => key === 'back-squat')
+  assert.deepEqual(squat.externalReferences, references['back-squat'])
+  assert.deepEqual(enrichmentCalls, [])
+})
+
+test('snapshot enrichment uses the authenticated owner and stored snapshot identity', async () => {
+  const { service, rows } = createHarness({
+    exerciseExternalReferences: {
+      'back-squat': [{ provider: 'wger', externalId: 73 }],
+    },
+  })
+  const started = await service.start(userId, request)
+  const calls = []
+  service.enrichment.findForSnapshotExercise = async (input) => {
+    calls.push(input)
+    return { exerciseKey: input.key, exerciseName: input.name, status: 'reference_missing' }
+  }
+  const response = await service.findSnapshotExerciseEnrichment(userId, started.execution.id, 'back-squat')
+  assert.equal(response.exerciseName, 'Back squat')
+  assert.deepEqual(calls[0].externalReferences, [{ provider: 'wger', externalId: 73 }])
+  await assert.rejects(
+    service.findSnapshotExerciseEnrichment('another-user', started.execution.id, 'back-squat'),
+  )
+  await assert.rejects(
+    service.findSnapshotExerciseEnrichment(userId, started.execution.id, 'outside-snapshot'),
+  )
+  assert.equal(rows.length, 1)
 })
 
 test('planned sessions reject yesterday and tomorrow without reserving or creating an execution', async () => {

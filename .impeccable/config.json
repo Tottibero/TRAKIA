@@ -8,6 +8,70 @@
         "value": "inter",
         "createdAt": "2026-11-19T08:52:14.575Z",
         "reason": "Codex scoped exception: the incumbent apps/web/src/style.css uses Inter and DESIGN.md documents preserving TRAKIA typography for continuity."
+      },
+      {
+        "rule": "repeated-container-text",
+        "value": "*",
+        "files": ["docs/design/hc-09-04-propuesta.html"],
+        "createdAt": "2026-11-26T17:51:16.959Z",
+        "reason": "Agent: escenarios mutuamente excluyentes; los paneles inactivos usan hidden y el texto repetido no se representa simultáneamente"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(48, 67, 71)",
+        "files": ["docs/design/hc-09-04-propuesta.html"],
+        "createdAt": "2026-11-26T17:51:43.269Z",
+        "reason": "Agent: DESIGN.md metric pills use an 18% semantic tint over the raised surface"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "72px",
+        "files": ["docs/design/hc-09-04-propuesta.html"],
+        "createdAt": "2026-11-26T17:51:43.442Z",
+        "reason": "Agent: preserves the existing workout timer scale, equivalent to the production text-7xl timer"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(53, 61, 70)",
+        "createdAt": "2026-12-06T22:27:43.491Z",
+        "reason": "Agent: detector reports the computed color-mix output for the DESIGN.md 18% repetitions tint on raised charcoal"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(48, 67, 71)",
+        "createdAt": "2026-12-06T22:27:43.508Z",
+        "reason": "Agent: detector reports the computed color-mix output for the DESIGN.md 18% weight tint on raised charcoal"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "68px",
+        "files": ["docs/design/hc-09-05b-propuesta.html"],
+        "createdAt": "2026-12-07T15:03:17.942Z",
+        "reason": "User confirmed the 68px timer exception for this proposal; its size is equivalent to the existing text-7xl/text-8xl AMRAP timer."
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(34, 23, 22)",
+        "createdAt": "2026-12-08T22:34:34.013Z",
+        "reason": "HC-09-06 uses the selected-card color-mix from the approved proposal; the rendered color is derived from the existing TRAKIA semantic surface and danger tokens."
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(67, 63, 50)",
+        "createdAt": "2026-12-08T22:34:34.022Z",
+        "reason": "HC-09-06 uses the duration-pill color-mix from existing TRAKIA semantic time and surface tokens; this rendered blend is intentional."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "sfmono-regular",
+        "createdAt": "2026-12-09T10:14:39.907Z",
+        "reason": "HC-09-06 media proposal preserves the existing workout timer typeface used by the production executor (font-mono); this is not a new typography choice."
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "72px",
+        "createdAt": "2026-12-09T10:18:37.932Z",
+        "reason": "HC-09-06 executor media mock preserves the existing production HIIT timer scale of Tailwind text-7xl; no new timer typography is introduced."
       }
     ]
   }

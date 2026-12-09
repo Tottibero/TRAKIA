@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HC-09-05b · Registro AMRAP</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0c0c;
+        --surface: #141616;
+        --raised: #1c1f1f;
+        --text: #f4f1eb;
+        --secondary: #b2b3ae;
+        --muted: #898c89;
+        --border: #303434;
+        --red: #c81f19;
+        --focus: #fe514a;
+        --green: #b8d9a5;
+        --blue: #a8c7fa;
+        --cyan: #8be9fd;
+        --amber: #f3d28a;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        background: var(--bg);
+        color: var(--text);
+      }
+
+      * { box-sizing: border-box; }
+      body { margin: 0; min-width: 320px; background: var(--bg); }
+      button, input { font: inherit; }
+      button { cursor: pointer; touch-action: manipulation; }
+      button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+      .screen { width: min(100% - 32px, 430px); min-height: 100dvh; margin: 0 auto; padding: 28px 0 32px; }
+      .top { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+      .eyebrow { margin: 0; color: var(--secondary); font-size: 18px; font-weight: 600; line-height: 1.35; }
+      .block-tag { padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--secondary); font-size: 12px; }
+      h1 { margin: 22px 0 0; font-size: 30px; line-height: 1.2; letter-spacing: -0.035em; font-weight: 650; }
+      .timer { margin-top: 20px; font-size: clamp(68px, 19vw, 82px); line-height: 1; letter-spacing: -0.065em; font-weight: 650; font-variant-numeric: tabular-nums; text-align: center; }
+      .counter { display: flex; justify-content: center; align-items: baseline; gap: 7px; margin-top: 8px; color: var(--secondary); font-size: 14px; }
+      .counter strong { color: var(--text); font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .exercise-list { margin: 24px 0 0; padding: 8px 0 0; list-style: none; border-top: 1px solid var(--border); }
+      .exercise { display: flex; align-items: center; gap: 12px; min-height: 64px; padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+      .ordinal { width: 22px; flex: 0 0 22px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+      .exercise-copy { min-width: 0; flex: 1; }
+      .exercise-name { margin: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.35; font-weight: 550; }
+      .targets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+      .target { display: inline-flex; min-height: 25px; align-items: center; border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; background: var(--raised); color: var(--blue); font-size: 12px; line-height: 1.2; font-weight: 550; }
+      .target.weight { color: var(--cyan); }
+      .target.time { color: var(--amber); }
+      .primary { display: flex; width: 100%; min-height: 56px; align-items: center; justify-content: center; margin-top: 24px; border: 0; border-radius: 8px; padding: 14px 18px; background: var(--red); color: #fff; font-size: 16px; font-weight: 650; transition: background-color 140ms ease, opacity 140ms ease; }
+      .primary:hover { filter: brightness(.9); }
+      .primary:disabled { cursor: default; opacity: .58; }
+      .secondary { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: center; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 11px 16px; background: var(--raised); color: var(--text); font-size: 14px; font-weight: 550; }
+      .quiet { display: block; min-height: 44px; margin: 8px auto 0; border: 0; padding: 8px 16px; background: transparent; color: var(--secondary); font-size: 14px; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px; }
+      .quiet:hover { color: var(--text); }
+      .final-summary { margin-top: 14px; color: var(--secondary); font-size: 14px; line-height: 1.5; }
+      .final-summary strong { color: var(--text); font-weight: 600; }
+      .section-label { margin: 23px 0 0; font-size: 18px; line-height: 1.35; font-weight: 620; }
+      .check-list { margin: 8px 0 0; padding: 8px 0 0; list-style: none; border-top: 1px solid var(--border); }
+      .check-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 64px; padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); cursor: pointer; }
+      .check-row input { width: 22px; height: 22px; margin: 0; accent-color: var(--red); }
+      .check-copy { min-width: 0; padding: 10px 0; }
+      .check-copy .exercise-name { font-size: 15px; }
+      .check-copy .targets { margin-top: 5px; }
+      .review { margin-top: 16px; }
+      .review summary { display: flex; min-height: 48px; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface); font-size: 14px; font-weight: 550; cursor: pointer; list-style: none; }
+      .review summary::-webkit-details-marker { display: none; }
+      .review[open] summary { border-radius: 8px 8px 0 0; }
+      .metric-fields { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border); border-top: 0; border-radius: 0 0 8px 8px; background: var(--surface); }
+      .metric-fields label { display: grid; gap: 6px; color: var(--secondary); font-size: 13px; }
+      .metric-fields input { min-height: 44px; width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; background: var(--bg); color: var(--text); font-size: 16px; }
+      .proposal-notes { width: min(100% - 32px, 720px); margin: 32px auto; padding: 16px; border: 1px solid var(--border); border-radius: 12px; color: var(--secondary); font-size: 14px; line-height: 1.55; }
+      .proposal-notes h2 { margin: 0 0 8px; color: var(--text); font-size: 18px; }
+      .proposal-notes ul { margin: 0; padding-left: 20px; }
+      [hidden] { display: none !important; }
+
+      @media (min-width: 600px) {
+        .screen { padding-top: 32px; }
+        .timer { margin-top: 24px; }
+        .exercise { min-height: 68px; }
+      }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+    </style>
+  </head>
+  <body>
+    <main class="screen" id="running" aria-label="AMRAP en curso">
+      <header class="top">
+        <h1 class="eyebrow">AMRAP</h1>
+        <span class="block-tag">Bloque 2</span>
+      </header>
+      <div class="timer" role="timer" aria-label="Tiempo restante">08:42</div>
+      <p class="counter" role="status" aria-live="polite"><strong id="round-count">4</strong> rondas completas</p>
+
+      <ol class="exercise-list" aria-label="Ejercicios de cada ronda">
+        <li class="exercise">
+          <span class="ordinal">1</span>
+          <div class="exercise-copy"><p class="exercise-name">Remo horizontal</p><div class="targets"><span class="target">12 reps</span><span class="target weight">20 kg</span></div></div>
+        </li>
+        <li class="exercise">
+          <span class="ordinal">2</span>
+          <div class="exercise-copy"><p class="exercise-name">Sentadilla goblet</p><div class="targets"><span class="target">10 reps</span><span class="target weight">16 kg</span></div></div>
+        </li>
+        <li class="exercise">
+          <span class="ordinal">3</span>
+          <div class="exercise-copy"><p class="exercise-name">Plancha</p><div class="targets"><span class="target time">30 s</span></div></div>
+        </li>
+      </ol>
+
+      <button class="primary" id="complete" type="button">Completar ronda</button>
+      <button class="secondary" type="button">Pausar</button>
+      <button class="quiet" type="button" onclick="showFinish()">Terminar AMRAP</button>
+    </main>
+
+    <main class="screen" id="finished" aria-label="Registro final AMRAP" hidden>
+      <header class="top">
+        <p class="eyebrow">AMRAP</p>
+        <span class="block-tag">Bloque 2</span>
+      </header>
+      <h1>Tiempo agotado</h1>
+      <p class="final-summary"><strong>4 rondas completas</strong> · 12:00 de AMRAP</p>
+
+      <h2 class="section-label">Última ronda</h2>
+      <ul class="check-list">
+        <li><label class="check-row"><input type="checkbox" /><span class="check-copy"><span class="exercise-name">Remo horizontal</span><span class="targets"><span class="target">12 reps</span><span class="target weight">20 kg</span></span></span></label></li>
+        <li><label class="check-row"><input type="checkbox" /><span class="check-copy"><span class="exercise-name">Sentadilla goblet</span><span class="targets"><span class="target">10 reps</span><span class="target weight">16 kg</span></span></span></label></li>
+        <li><label class="check-row"><input type="checkbox" /><span class="check-copy"><span class="exercise-name">Plancha</span><span class="targets"><span class="target time">30 s</span></span></span></label></li>
+      </ul>
+
+      <details class="review">
+        <summary>Revisar métricas</summary>
+        <div class="metric-fields">
+          <label>Repeticiones reales<input type="number" inputmode="numeric" placeholder="" /></label>
+          <label>Peso real (kg)<input type="number" inputmode="decimal" placeholder="" /></label>
+        </div>
+      </details>
+      <button class="primary" type="button">Guardar resultados</button>
+      <button class="quiet" type="button" onclick="showRunning()">Volver al ejemplo en curso</button>
+    </main>
+
+    <section class="proposal-notes" aria-label="Decisiones pendientes de la propuesta">
+      <h2>Estados a confirmar al integrar</h2>
+      <ul>
+        <li>Mientras se confirma una ronda, el botón muestra «Guardando…» y evita pulsaciones repetidas.</li>
+        <li>Si falla la confirmación, conservar el contador del servidor y mostrar «No se confirmó la ronda. Reintentar».</li>
+        <li>Al terminar anticipadamente, el resumen mostrará el tiempo efectivo registrado por la ejecución.</li>
+        <li>La revisión de métricas se limita a ejercicios y rondas realizadas; empieza vacía y no rellena objetivos como resultados.</li>
+      </ul>
+    </section>
+
+    <script>
+      function showFinish() {
+        document.getElementById('running').hidden = true;
+        document.getElementById('finished').hidden = false;
+      }
+      function showRunning() {
+        document.getElementById('finished').hidden = true;
+        document.getElementById('running').hidden = false;
+      }
+      document.getElementById('complete').addEventListener('click', () => {
+        const counter = document.getElementById('round-count');
+        counter.textContent = String(Number(counter.textContent) + 1);
+      });
+      if (location.hash === '#finished') showFinish();
+    </script>
+  </body>
+</html>

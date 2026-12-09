@@ -3,7 +3,9 @@ import {
   ActualMetricsSchema,
   WorkoutCorrectionSchema,
   WorkoutExecutionSchema,
+  WorkoutExecutionSnapshotSchema,
   WorkoutResultSchema,
+  WorkoutExecutionExerciseSelectionsRequestSchema,
   type WorkoutExecution,
 } from '../index.js'
 
@@ -193,7 +195,7 @@ describe('WorkoutExecutionSchema', () => {
     ).toBe(true)
   })
 
-  it('validates persisted AMRAP rounds and defers exercise results until the session closes', () => {
+  it('validates persisted AMRAP rounds with exercise results while the session is open', () => {
     const amrap = {
       blockKey: 'amrap',
       startedAt: '2026-11-13T09:00:00Z',
@@ -224,6 +226,14 @@ describe('WorkoutExecutionSchema', () => {
       status: 'performed',
       actualMetrics: { reps: 4 },
     }
+    expect(
+      WorkoutExecutionSchema.safeParse(
+        execution({
+          amrap: { blockKey: 'amrap', startedAt: amrap.startedAt, rounds: [amrap.rounds[0]] },
+          results: results.slice(0, 2),
+        }),
+      ).success,
+    ).toBe(true)
     expect(
       WorkoutExecutionSchema.safeParse(execution({ amrap, results: [...results, partial] })).success,
     ).toBe(true)
@@ -812,5 +822,108 @@ describe('WorkoutExecutionSchema', () => {
     ).toBe(true)
     expect(ActualMetricsSchema.safeParse({ weightKg: Number.POSITIVE_INFINITY }).success).toBe(false)
     expect(ActualMetricsSchema.safeParse({ calories: Number.NaN }).success).toBe(false)
+  })
+
+  it('accepts legacy snapshots and validates optional catalog references in new snapshots', () => {
+    expect(WorkoutExecutionSnapshotSchema.safeParse(snapshot).success).toBe(true)
+    const withReferences = {
+      ...snapshot,
+      exercises: snapshot.exercises.map((exercise, index) =>
+        index === 0
+          ? {
+              ...exercise,
+              externalReferences: [
+                { provider: 'wger' as const, externalId: 12 },
+                { provider: 'youtube' as const, videoUrl: 'https://youtu.be/abcdefghijk' },
+              ],
+            }
+          : exercise,
+      ),
+    }
+    expect(WorkoutExecutionSnapshotSchema.safeParse(withReferences).success).toBe(true)
+    expect(
+      WorkoutExecutionSnapshotSchema.safeParse({
+        ...withReferences,
+        exercises: withReferences.exercises.map((exercise, index) =>
+          index === 0
+            ? {
+                ...exercise,
+                externalReferences: [
+                  { provider: 'wger', externalId: 12 },
+                  { provider: 'wger', externalId: 13 },
+                ],
+              }
+            : exercise,
+        ),
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('WorkoutExecutionExerciseSelectionsRequestSchema', () => {
+  it('accepts an atomic block selection and rejects duplicate, empty, or non-strict payloads', () => {
+    expect(
+      WorkoutExecutionExerciseSelectionsRequestSchema.safeParse({
+        blockKey: 'strength',
+        selections: [
+          { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+          { plannedExerciseKey: 'press', exerciseKey: 'bench-press' },
+        ],
+      }).success,
+    ).toBe(true)
+    expect(
+      WorkoutExecutionExerciseSelectionsRequestSchema.safeParse({
+        blockKey: 'strength',
+        selections: [
+          { plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+          { plannedExerciseKey: 'squat', exerciseKey: 'barbell-squat' },
+        ],
+      }).success,
+    ).toBe(false)
+    expect(
+      WorkoutExecutionExerciseSelectionsRequestSchema.safeParse({ blockKey: 'strength', selections: [] })
+        .success,
+    ).toBe(false)
+    expect(
+      WorkoutExecutionExerciseSelectionsRequestSchema.safeParse({
+        blockKey: 'strength',
+        selections: [{ plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat', localOnly: true }],
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('execution exercise selection persistence contract', () => {
+  it('keeps old executions valid with an empty selection list and resolves explicit selections against the snapshot', () => {
+    expect(WorkoutExecutionSchema.parse(execution()).exerciseSelections).toBeUndefined()
+    expect(
+      WorkoutExecutionSchema.safeParse(
+        execution({
+          exerciseSelections: [
+            { blockKey: 'strength', plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+          ],
+        }),
+      ).success,
+    ).toBe(true)
+    for (const invalid of [
+      { blockKey: 'missing', plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+      { blockKey: 'strength', plannedExerciseKey: 'missing', exerciseKey: 'goblet-squat' },
+      { blockKey: 'strength', plannedExerciseKey: 'squat', exerciseKey: 'box-jump' },
+      { blockKey: 'strength', plannedExerciseKey: 'squat', exerciseKey: 'missing-exercise' },
+    ]) {
+      expect(WorkoutExecutionSchema.safeParse(execution({ exerciseSelections: [invalid] })).success).toBe(
+        false,
+      )
+    }
+    expect(
+      WorkoutExecutionSchema.safeParse(
+        execution({
+          exerciseSelections: [
+            { blockKey: 'strength', plannedExerciseKey: 'squat', exerciseKey: 'goblet-squat' },
+            { blockKey: 'strength', plannedExerciseKey: 'squat', exerciseKey: 'barbell-squat' },
+          ],
+        }),
+      ).success,
+    ).toBe(false)
   })
 })

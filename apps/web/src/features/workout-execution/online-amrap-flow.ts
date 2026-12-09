@@ -1,6 +1,5 @@
 import { computed, ref, shallowRef } from 'vue'
 import {
-  type ActualMetrics,
   type CircuitResult,
   type WorkoutExecution,
   type WorkoutExecutionAmrapRequest,
@@ -9,10 +8,12 @@ import {
   type WorkoutExecutionCloseResponse,
   type WorkoutExecutionOpenResponse,
   type WorkoutExecutionPauseResponse,
-  type WorkoutExecutionResultRequest,
-  type WorkoutExecutionResultResponse,
+  type WorkoutExecutionExerciseSelectionsRequest,
+  type WorkoutExecutionExerciseSelectionsResponse,
+  type PlannedBlock,
 } from '@trakia/contracts'
 import { resolveAmrapRoundTargets } from './amrap-round-targets.ts'
+import { blockHasAlternatives, blockSelectionConfirmed, selectedExerciseKey } from './exercise-selection.ts'
 
 export function onlineAmrapExecutionLocation(executionId: string, requestId?: string, blockKey?: string) {
   return {
@@ -28,15 +29,14 @@ export function createOnlineAmrapFlow(
     getOpen: () => Promise<WorkoutExecutionOpenResponse>
     getByRequest?: (requestId: string) => Promise<{ execution: WorkoutExecution }>
     transition: (id: string, input: WorkoutExecutionAmrapRequest) => Promise<WorkoutExecutionAmrapResponse>
-    recordResult: (
-      id: string,
-      input: WorkoutExecutionResultRequest,
-    ) => Promise<WorkoutExecutionResultResponse>
     pause: (id: string) => Promise<WorkoutExecutionPauseResponse>
     resume: (id: string, input: { pauseStartedAt: string }) => Promise<WorkoutExecutionPauseResponse>
     close: (id: string, input?: WorkoutExecutionCloseRequest) => Promise<WorkoutExecutionCloseResponse>
+    updateExerciseSelections?: (
+      id: string,
+      input: WorkoutExecutionExerciseSelectionsRequest,
+    ) => Promise<WorkoutExecutionExerciseSelectionsResponse>
     onExecutionChanged?: () => void
-    createResultId?: () => string
   },
   requestId?: string,
   blockKey?: string,
@@ -46,14 +46,18 @@ export function createOnlineAmrapFlow(
   const isBusy = ref(false)
   const isPausing = ref(false)
   const isClosing = ref(false)
-  const isSavingPartial = ref(false)
-  const hasPendingResults = ref(false)
-  const hasPendingPartialResults = ref(false)
+  const isSavingResults = ref(false)
+  const isReconcilingRounds = ref(false)
+  const isSavingSelection = ref(false)
+  const pendingRoundIndex = ref<number | null>(null)
+  const finalizationPendingClose = ref(false)
   const isOnline = ref(typeof navigator === 'undefined' ? false : Boolean(navigator.onLine))
   const errorMessage = ref<string | null>(null)
   const clockNow = ref(Date.now())
   const partialError = ref<string | null>(null)
-  const partialResultIds = new Map<string, string>()
+  const roundError = ref<string | null>(null)
+  const reconciliationError = ref<string | null>(null)
+  const selectionError = ref<string | null>(null)
   let transitionInFlight = false
   let deadline: number | undefined
 
@@ -75,22 +79,30 @@ export function createOnlineAmrapFlow(
     const currentBlock = block.value
     if (!exec || !currentBlock) return []
     return currentBlock.exercises.map((appearance) => {
-      const exercise = exec.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)!
+      const actualExerciseKey = selectedExerciseKey(exec, currentBlock.key, appearance)
+      const exercise = exec.snapshot.exercises.find(({ key }) => key === actualExerciseKey)!
+      const alternativeKey = appearance.alternatives?.find(
+        ({ exerciseKey }) => exerciseKey === actualExerciseKey,
+      )?.key
       const targets = resolveAmrapRoundTargets(
         appearance,
         exercise.supportedMetrics,
         (amrap.value?.rounds.length ?? 0) + 1,
+        alternativeKey,
       )
-      const partialResult = exec.results.find(
-        (result): result is CircuitResult =>
-          result.type === 'circuit' &&
-          result.blockKey === currentBlock.key &&
-          result.plannedExerciseKey === appearance.key &&
-          result.round.kind === 'amrap' &&
-          result.round.roundIndex === (amrap.value?.rounds.length ?? 0) + 1,
-      )
-      return { appearance, exercise, targets, partialResult }
+      return { appearance, exercise, targets }
     })
+  })
+  const needsInitialSelection = computed(() => {
+    const exec = execution.value
+    const currentBlock = block.value
+    return Boolean(
+      exec &&
+      currentBlock &&
+      !amrap.value &&
+      blockHasAlternatives(exec, currentBlock.key) &&
+      !blockSelectionConfirmed(exec, currentBlock.key),
+    )
   })
   const activeSeconds = computed(() => {
     const state = amrap.value
@@ -112,10 +124,33 @@ export function createOnlineAmrapFlow(
   const isExpired = computed(() => amrap.value?.finishReason === 'time_limit')
   const isEarlyFinish = computed(() => amrap.value?.finishReason === 'early')
   const isRunning = computed(() => Boolean(amrap.value && !amrap.value.finishedAt))
+  const unreconciledRoundIndexes = computed(() => {
+    const currentExecution = execution.value
+    const currentBlock = block.value
+    const state = amrap.value
+    if (!currentExecution || !currentBlock || !state) return []
+    return state.rounds
+      .filter(({ roundIndex }) =>
+        currentBlock.exercises.some(
+          ({ key }) =>
+            !currentExecution.results.some(
+              (result) =>
+                result.type === 'circuit' &&
+                result.blockKey === currentBlock.key &&
+                result.plannedExerciseKey === key &&
+                result.round.kind === 'amrap' &&
+                result.round.roundIndex === roundIndex &&
+                (result.status === 'performed' || result.status === 'skipped'),
+            ),
+        ),
+      )
+      .map(({ roundIndex }) => roundIndex)
+  })
   const canStart = computed(() =>
     Boolean(
       block.value &&
       !amrap.value &&
+      !needsInitialSelection.value &&
       execution.value?.status === 'in_progress' &&
       isOnline.value &&
       !isBusy.value,
@@ -123,11 +158,29 @@ export function createOnlineAmrapFlow(
   )
   const canCompleteRound = computed(() =>
     Boolean(
-      isRunning.value && !isPaused.value && remainingSeconds.value > 0 && isOnline.value && !isBusy.value,
+      isRunning.value &&
+      !isPaused.value &&
+      (remainingSeconds.value > 0 || pendingRoundIndex.value !== null) &&
+      isOnline.value &&
+      !isBusy.value,
     ),
   )
+  // Metric review is optional. Its local drafts must not prevent the user from
+  // finishing an already completed AMRAP.
   const canClose = computed(
-    () => isFinished.value && !hasPendingResults.value && !hasPendingPartialResults.value,
+    () => isFinished.value && pendingRoundIndex.value === null && unreconciledRoundIndexes.value.length === 0,
+  )
+  const canFinalize = computed(
+    () =>
+      isFinished.value &&
+      pendingRoundIndex.value === null &&
+      isOnline.value &&
+      !isReconcilingRounds.value &&
+      !isSavingResults.value &&
+      !isClosing.value,
+  )
+  const canRetryPendingRound = computed(
+    () => pendingRoundIndex.value !== null && isOnline.value && !isBusy.value,
   )
   const canFinish = computed(() => Boolean(isRunning.value && !isBusy.value && isOnline.value))
 
@@ -135,28 +188,46 @@ export function createOnlineAmrapFlow(
     isOnline.value = value
   }
 
-  function setResultsPending(value: boolean) {
-    hasPendingResults.value = value
-  }
-
-  function setPartialResultsPending(value: boolean) {
-    hasPendingPartialResults.value = value
+  function updateResult(result: CircuitResult) {
+    const current = execution.value
+    if (!current) return
+    execution.value = {
+      ...current,
+      results: [...current.results.filter(({ id }) => id !== result.id), result],
+    }
   }
 
   function tick() {
     clockNow.value = Date.now()
   }
 
+  async function getLatestExecution(): Promise<WorkoutExecution | null> {
+    const open = await dependencies.getOpen()
+    if (open.state === 'open') return open.execution.execution
+    if (requestId && dependencies.getByRequest) return (await dependencies.getByRequest(requestId)).execution
+    return null
+  }
+
+  function reconcilePendingRound(current: WorkoutExecution | null) {
+    const pendingIndex = pendingRoundIndex.value
+    if (pendingIndex === null || !current?.amrap || current.amrap.blockKey !== block.value?.key) return
+    if (current.amrap.rounds.some(({ roundIndex }) => roundIndex === pendingIndex)) {
+      pendingRoundIndex.value = null
+      roundError.value = null
+    } else if (current.amrap.finishedAt) {
+      pendingRoundIndex.value = null
+      roundError.value = 'El tiempo terminó antes de confirmar esa ronda.'
+    }
+  }
+
   async function recover() {
     isLoading.value = true
     errorMessage.value = null
     try {
-      let restored: WorkoutExecution | null = null
-      const open = await dependencies.getOpen()
-      if (open.state === 'open') restored = open.execution.execution
-      else if (requestId && dependencies.getByRequest)
-        restored = (await dependencies.getByRequest(requestId)).execution
+      const restored = await getLatestExecution()
       execution.value = restored
+      reconcilePendingRound(restored)
+      await reconcileConfirmedRounds()
       tick()
       scheduleDeadline()
     } catch {
@@ -172,20 +243,105 @@ export function createOnlineAmrapFlow(
     await perform({ blockKey: currentBlock.key, action: 'start' })
   }
 
+  async function confirmSelections(selections: WorkoutExecutionExerciseSelectionsRequest['selections']) {
+    const exec = execution.value
+    const currentBlock = block.value
+    if (
+      !exec ||
+      !currentBlock ||
+      amrap.value ||
+      !dependencies.updateExerciseSelections ||
+      isSavingSelection.value ||
+      !isOnline.value
+    )
+      return false
+    isSavingSelection.value = true
+    selectionError.value = null
+    try {
+      const response = await dependencies.updateExerciseSelections(exec.id, {
+        blockKey: currentBlock.key,
+        selections,
+      })
+      if (response.executionId !== exec.id || response.blockKey !== currentBlock.key)
+        throw new Error('Selection confirmation mismatch')
+      execution.value = { ...exec, exerciseSelections: response.exerciseSelections }
+      dependencies.onExecutionChanged?.()
+      return true
+    } catch {
+      selectionError.value = 'No se confirmaron los ejercicios. Vuelve a intentarlo.'
+      return false
+    } finally {
+      isSavingSelection.value = false
+    }
+  }
+
   async function completeRound() {
     const currentBlock = block.value
     if (!currentBlock || !canCompleteRound.value) return
+    const roundIndex = pendingRoundIndex.value ?? (amrap.value?.rounds.length ?? 0) + 1
+    pendingRoundIndex.value = roundIndex
+    roundError.value = null
     await perform({
       blockKey: currentBlock.key,
       action: 'completeRound',
-      roundIndex: (amrap.value?.rounds.length ?? 0) + 1,
+      roundIndex,
     })
+  }
+
+  async function retryPendingRound() {
+    const currentBlock = block.value
+    const roundIndex = pendingRoundIndex.value
+    if (!currentBlock || roundIndex === null || !canRetryPendingRound.value) return
+    roundError.value = null
+    await perform({ blockKey: currentBlock.key, action: 'completeRound', roundIndex })
   }
 
   async function finish() {
     const currentBlock = block.value
     if (!currentBlock || !canFinish.value) return
     await perform({ blockKey: currentBlock.key, action: 'finish' })
+    if (isFinished.value) await reconcileConfirmedRounds()
+  }
+
+  async function reconcileConfirmedRounds(): Promise<boolean> {
+    const initial = execution.value
+    const currentBlock = block.value
+    if (!initial || !currentBlock || !amrap.value?.finishedAt) return true
+    if (unreconciledRoundIndexes.value.length === 0) {
+      reconciliationError.value = null
+      return true
+    }
+    if (!isOnline.value || isReconcilingRounds.value) return false
+
+    isReconcilingRounds.value = true
+    reconciliationError.value = null
+    try {
+      for (const roundIndex of [...unreconciledRoundIndexes.value]) {
+        const response = await dependencies.transition(initial.id, {
+          blockKey: currentBlock.key,
+          action: 'saveFinalRound',
+          roundIndex,
+          performedExerciseKeys: currentBlock.exercises.map(({ key }) => key),
+        })
+        execution.value = response.execution
+        dependencies.onExecutionChanged?.()
+      }
+    } catch {
+      try {
+        const restored = await getLatestExecution()
+        if (restored) execution.value = restored
+      } catch {
+        // Keep the latest server-confirmed execution for an idempotent retry.
+      }
+    } finally {
+      isReconcilingRounds.value = false
+    }
+
+    const reconciled = unreconciledRoundIndexes.value.length === 0
+    reconciliationError.value = reconciled
+      ? null
+      : 'No se pudieron recuperar todas las rondas completas. Vuelve a intentarlo.'
+    return reconciled
   }
 
   async function perform(input: WorkoutExecutionAmrapRequest) {
@@ -196,12 +352,21 @@ export function createOnlineAmrapFlow(
     try {
       execution.value = (await dependencies.transition(executionId, input)).execution
       tick()
+      reconcilePendingRound(execution.value)
       dependencies.onExecutionChanged?.()
     } catch {
-      errorMessage.value = 'No se confirmó el cambio del AMRAP. Se volverá a consultar el estado.'
+      if (input.action === 'completeRound') {
+        pendingRoundIndex.value = input.roundIndex
+        roundError.value = 'No se confirmó la ronda. Puedes reintentar.'
+      } else {
+        errorMessage.value = 'No se pudo guardar el cambio. Se volverá a consultar el estado.'
+      }
       try {
-        const open = await dependencies.getOpen()
-        if (open.state === 'open') execution.value = open.execution.execution
+        const restored = await getLatestExecution()
+        if (restored) {
+          execution.value = restored
+          reconcilePendingRound(restored)
+        }
       } catch {
         // Keep the last server-confirmed state visible until recovery succeeds.
       }
@@ -212,56 +377,52 @@ export function createOnlineAmrapFlow(
     }
   }
 
-  async function savePartial(exercises: Array<{ appearanceKey: string; actualMetrics?: ActualMetrics }>) {
+  async function saveFinalRound(performedExerciseKeys: string[]): Promise<boolean> {
     const currentBlock = block.value
     const exec = execution.value
-    if (!currentBlock || !exec || !isFinished.value || isSavingPartial.value || !isOnline.value) return
-    isSavingPartial.value = true
+    if (
+      !currentBlock ||
+      !exec ||
+      !isFinished.value ||
+      isSavingResults.value ||
+      !isOnline.value ||
+      pendingRoundIndex.value !== null
+    )
+      return false
+    const selectedKeys = [...new Set(performedExerciseKeys)]
+    if (selectedKeys.length === 0) return true
+    const roundIndex = (amrap.value?.rounds.length ?? 0) + 1
+    isSavingResults.value = true
     partialError.value = null
     try {
-      for (const entry of exercises) {
-        const appearance = currentBlock.exercises.find(({ key }) => key === entry.appearanceKey)
-        if (!appearance) continue
-        const roundIndex = (amrap.value?.rounds.length ?? 0) + 1
-        const existing = exec.results.find(
-          (result) =>
-            result.type === 'circuit' &&
-            result.blockKey === currentBlock.key &&
-            result.plannedExerciseKey === appearance.key &&
-            result.round.kind === 'amrap' &&
-            result.round.roundIndex === roundIndex,
-        )
-        if (existing) continue
-        const resultId =
-          partialResultIds.get(appearance.key) ?? dependencies.createResultId?.() ?? crypto.randomUUID()
-        partialResultIds.set(appearance.key, resultId)
-        const response = await dependencies.recordResult(exec.id, {
-          result: {
-            id: resultId,
-            type: 'circuit',
-            blockKey: currentBlock.key,
-            plannedExerciseKey: appearance.key,
-            actualExerciseKey: appearance.exerciseKey,
-            round: { kind: 'amrap', roundIndex },
-            status: 'performed',
-            ...(entry.actualMetrics ? { actualMetrics: entry.actualMetrics } : {}),
-          },
-        })
-        if (response.result.type !== 'circuit') throw new Error('Respuesta de resultado AMRAP inválida.')
-        execution.value = {
-          ...execution.value!,
-          results: [
-            ...execution.value!.results.filter(({ id }) => id !== response.result.id),
-            response.result,
-          ],
-        }
-      }
+      const response = await dependencies.transition(exec.id, {
+        blockKey: currentBlock.key,
+        action: 'saveFinalRound',
+        roundIndex,
+        performedExerciseKeys: selectedKeys,
+      })
+      execution.value = response.execution
+      reconcilePendingRound(response.execution)
       dependencies.onExecutionChanged?.()
+      return finalRoundPersisted(response.execution, currentBlock, roundIndex, selectedKeys)
     } catch {
-      partialError.value =
-        'No se guardó toda la ronda parcial. Puedes reintentar; lo ya confirmado se conservará.'
+      partialError.value = 'No se guardaron los resultados. Comprueba la conexión e inténtalo de nuevo.'
+      try {
+        const restored = await getLatestExecution()
+        if (restored) {
+          execution.value = restored
+          if (finalRoundPersisted(restored, currentBlock, roundIndex, selectedKeys)) {
+            partialError.value = null
+            dependencies.onExecutionChanged?.()
+            return true
+          }
+        }
+      } catch {
+        // Keep the last server-confirmed state visible until recovery succeeds.
+      }
+      return false
     } finally {
-      isSavingPartial.value = false
+      isSavingResults.value = false
     }
   }
 
@@ -295,18 +456,32 @@ export function createOnlineAmrapFlow(
     }
   }
 
-  async function close() {
+  async function close(): Promise<boolean> {
     const exec = execution.value
-    if (!exec || !canClose.value || isClosing.value || !isOnline.value) return
+    if (!exec || !canClose.value || isClosing.value || !isOnline.value) return false
     isClosing.value = true
     try {
       execution.value = (await dependencies.close(exec.id)).execution
       dependencies.onExecutionChanged?.()
+      return true
     } catch {
       errorMessage.value = 'No se pudo cerrar la sesión. Comprueba la conexión e inténtalo de nuevo.'
+      return false
     } finally {
       isClosing.value = false
     }
+  }
+
+  async function finalize(performedExerciseKeys: string[]): Promise<boolean> {
+    if (isClosed.value) return true
+    if (!finalizationPendingClose.value) {
+      if (!canFinalize.value || !(await reconcileConfirmedRounds())) return false
+      if (!(await saveFinalRound(performedExerciseKeys))) return false
+      finalizationPendingClose.value = true
+    }
+    const closed = await close()
+    if (closed) finalizationPendingClose.value = false
+    return closed
   }
 
   function scheduleDeadline() {
@@ -339,10 +514,16 @@ export function createOnlineAmrapFlow(
     isBusy,
     isPausing,
     isClosing,
-    isSavingPartial,
+    isSavingResults,
+    isReconcilingRounds,
+    isSavingSelection,
     isOnline,
     errorMessage,
     partialError,
+    roundError,
+    reconciliationError,
+    pendingRoundIndex,
+    selectionError,
     isPaused,
     isClosed,
     isFinished,
@@ -350,23 +531,52 @@ export function createOnlineAmrapFlow(
     isEarlyFinish,
     isRunning,
     canStart,
+    needsInitialSelection,
     canCompleteRound,
+    canRetryPendingRound,
     canClose,
+    canFinalize,
     canFinish,
     setOnline,
-    setResultsPending,
-    setPartialResultsPending,
+    updateResult,
     tick,
     recover,
     start,
+    confirmSelections,
     completeRound,
+    retryPendingRound,
     finish,
-    savePartial,
+    saveFinalRound,
     pause,
     resume,
     close,
+    finalize,
     clearDeadline,
   }
+}
+
+function finalRoundPersisted(
+  execution: WorkoutExecution,
+  block: Extract<PlannedBlock, { type: 'circuit'; mode: 'amrap' }>,
+  roundIndex: number,
+  selectedKeys: string[],
+): boolean {
+  const saved = new Set(
+    execution.results.flatMap((result) =>
+      result.type === 'circuit' &&
+      result.blockKey === block.key &&
+      result.round.kind === 'amrap' &&
+      result.round.roundIndex === roundIndex &&
+      result.status === 'performed'
+        ? [result.plannedExerciseKey]
+        : [],
+    ),
+  )
+  if (!selectedKeys.every((key) => saved.has(key))) return false
+  return (
+    selectedKeys.length !== block.exercises.length ||
+    Boolean(execution.amrap?.rounds.some(({ roundIndex: savedIndex }) => savedIndex === roundIndex))
+  )
 }
 
 function effectiveElapsed(

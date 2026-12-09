@@ -6,6 +6,7 @@ import {
   WorkoutExecutionWorkTimerStartRequestSchema,
   WorkoutExecutionWorkTimerStartResponseSchema,
 } from './workout-execution-results.js'
+import { WorkoutExecutionAmrapRequestSchema } from './workout-execution-amrap.js'
 
 const request = {
   result: {
@@ -21,6 +22,38 @@ const request = {
 }
 
 describe('workout execution result HTTP contracts', () => {
+  it('accepts distinct final AMRAP exercises and rejects duplicate or empty selections', () => {
+    expect(
+      WorkoutExecutionAmrapRequestSchema.parse({
+        blockKey: 'amrap',
+        action: 'saveFinalRound',
+        roundIndex: 3,
+        performedExerciseKeys: ['row', 'squat'],
+      }),
+    ).toEqual({
+      blockKey: 'amrap',
+      action: 'saveFinalRound',
+      roundIndex: 3,
+      performedExerciseKeys: ['row', 'squat'],
+    })
+    expect(
+      WorkoutExecutionAmrapRequestSchema.safeParse({
+        blockKey: 'amrap',
+        action: 'saveFinalRound',
+        roundIndex: 3,
+        performedExerciseKeys: ['row', 'row'],
+      }).success,
+    ).toBe(false)
+    expect(
+      WorkoutExecutionAmrapRequestSchema.safeParse({
+        blockKey: 'amrap',
+        action: 'saveFinalRound',
+        roundIndex: 3,
+        performedExerciseKeys: [],
+      }).success,
+    ).toBe(false)
+  })
+
   it('accepts an identified strength result and replay response', () => {
     expect(WorkoutExecutionResultRequestSchema.parse(request)).toEqual(request)
     expect(WorkoutExecutionResultResponseSchema.parse({ result: request.result, replayed: true })).toEqual({

@@ -30,6 +30,10 @@ const amrapView = readFileSync(
   new URL('../src/features/workout-execution/views/OnlineAmrapExecutionView.vue', import.meta.url),
   'utf8',
 )
+const amrapFlow = readFileSync(
+  new URL('../src/features/workout-execution/online-amrap-flow.ts', import.meta.url),
+  'utf8',
+)
 const amrapPartialRoundView = readFileSync(
   new URL('../src/features/workout-execution/components/AmrapPartialRoundForm.vue', import.meta.url),
   'utf8',
@@ -38,7 +42,10 @@ const amrapResultsReviewView = readFileSync(
   new URL('../src/features/workout-execution/components/AmrapResultMetricsReview.vue', import.meta.url),
   'utf8',
 )
-const webStyles = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+const amrapResultsReviewHelpers = readFileSync(
+  new URL('../src/features/workout-execution/amrap-result-review.js', import.meta.url),
+  'utf8',
+)
 const sessionDetailView = readFileSync(
   new URL('../src/features/training-plan-calendar/views/TrainingPlanSessionDetailView.vue', import.meta.url),
   'utf8',
@@ -86,7 +93,9 @@ test('online modality completion offers the next planned block before closing th
 })
 
 test('AMRAP start screen uses the TRAKIA CTA and wraps metric targets as colored pills', () => {
-  const startAction = amrapView.match(/<template v-if="!flow\.amrap\.value">([\s\S]*?)<\/template>/)?.[1]
+  const startAction = amrapView.match(
+    /<template v-if="!flow\.amrap\.value && !flow\.needsInitialSelection\.value">([\s\S]*?)<\/template>/,
+  )?.[1]
   assert.ok(startAction)
   assert.match(startAction, /Iniciar AMRAP/)
   assert.match(startAction, /min-h-14/)
@@ -103,6 +112,19 @@ test('AMRAP start screen uses the TRAKIA CTA and wraps metric targets as colored
   assert.match(amrapView, /if \(metric === 'rpe'\) return `RPE \$\{value\}`/)
   assert.match(amrapView, /amrap-target-pill--time[\s\S]*?var\(--trakia-warning\)/)
   assert.match(amrapView, /amrap-target-pill--distance[\s\S]*?var\(--trakia-info\)/)
+})
+
+test('AMRAP jointly confirms all initial exercise choices before starting and reuses media cards', () => {
+  assert.match(amrapView, /import WorkoutExerciseSelectionPanel from .*WorkoutExerciseSelectionPanel\.vue/)
+  assert.match(amrapView, /updateExerciseSelections: updateWorkoutExecutionExerciseSelections/)
+  assert.match(amrapView, /plannedSelectionGroups\(execution, block\.key, 1\)/)
+  assert.match(
+    amrapView,
+    /v-if="flow\.needsInitialSelection\.value && flow\.block\.value && flow\.execution\.value"[\s\S]*?@confirm="confirmInitialSelections"/,
+  )
+  assert.match(amrapView, /if \(await flow\.confirmSelections\(selections\)\) await flow\.start\(\)/)
+  assert.match(amrapView, /button-label="Confirmar ejercicios e iniciar AMRAP"/)
+  assert.match(amrapView, /v-if="!flow\.isFinished\.value && !flow\.needsInitialSelection\.value"/)
 })
 
 test('running AMRAP is compact and presents timer, real rounds, ordered exercises and state actions', () => {
@@ -135,7 +157,7 @@ test('running AMRAP is compact and presents timer, real rounds, ordered exercise
   assert.match(exerciseList, /flow\.isRunning\.value \? 'grid gap-2' : 'mt-3 divide-y divide-white\/10'/)
 
   assert.ok(runningActions)
-  assert.match(runningActions, /Ronda completada/)
+  assert.match(runningActions, /Completar ronda/)
   assert.match(runningActions, /bg-\[#C81F19\]/)
   assert.match(runningActions, /@click="flow\.completeRound"/)
   assert.match(runningActions, /Pausar/)
@@ -149,44 +171,49 @@ test('running AMRAP is compact and presents timer, real rounds, ordered exercise
   assert.doesNotMatch(pausedActions, /lime/i)
 })
 
-test('finished AMRAP hides planning content and shows only actual finish totals and available result groups', () => {
-  assert.match(amrapView, /<header v-if="!flow\.isFinished\.value"/)
-  assert.match(amrapView, /<section\n\s+v-if="!flow\.isFinished\.value"[\s\S]*?Ejercicios de cada ronda/)
+test('finished AMRAP shows summary, a simple final-round selection, and optional metric review', () => {
+  assert.match(amrapView, /<header v-if="!flow\.isFinished\.value && !flow\.needsInitialSelection\.value"/)
+  assert.match(
+    amrapView,
+    /<section\n\s+v-if="!flow\.isFinished\.value && !flow\.needsInitialSelection\.value"[\s\S]*?Ejercicios de cada ronda/,
+  )
   assert.match(amrapView, /flow\.isExpired\.value \? 'Tiempo agotado' : 'AMRAP finalizado'/)
   assert.match(amrapView, /finishedRoundCount === 1 \? 'ronda completa' : 'rondas completas'/)
-  assert.match(amrapView, /finishedActiveSeconds !== undefined/)
+  assert.match(amrapView, /formatElapsedTime\(finishedActiveSeconds\)/)
   assert.doesNotMatch(
     amrapView,
     /activeSeconds\.value \?\? 0|Se alcanzó el límite de tiempo|Terminación anticipada/,
   )
   assert.doesNotMatch(amrapView, /calculateAmrapRoundTimings|formatDuration\(timing/)
   assert.match(amrapView, /v-if="flow\.isFinished\.value && flow\.amrap\.value"/)
-  assert.match(
-    amrapView,
-    /:disabled="!flow\.canClose\.value \|\| flow\.isClosing\.value \|\| !flow\.isOnline\.value"/,
-  )
-  assert.match(amrapView, /bg-\[var\(--trakia-accent-action\)\][\s\S]*?Cerrar entrenamiento/)
+  assert.match(amrapView, /Revisar métricas/)
+  assert.match(amrapView, /@result-updated="flow\.updateResult"/)
+  assert.match(amrapView, /:can-save="flow\.canFinalize\.value"/)
+  assert.match(amrapView, /@save="finalizeAmrap"/)
+  assert.match(amrapView, /await flow\.finalize\(appearanceKeys\)/)
   assert.doesNotMatch(amrapView, /bg-lime|text-lime|outline-lime/)
 
-  assert.match(amrapResultsReviewView, /<section v-if="rounds\.length"/)
+  assert.match(amrapResultsReviewView, /<form v-if="rounds\.length"/)
   assert.match(
     amrapResultsReviewView,
     /round\.isPartial \? 'Última ronda parcial' : `Ronda \$\{round\.roundIndex\}`/,
   )
   assert.match(amrapResultsReviewView, /roundRecords\.map[\s\S]*?currentBlock\.exercises\.map/)
   assert.match(amrapResultsReviewView, /v-for="row in round\.exercises"/)
-  assert.match(amrapResultsReviewView, /row\.result\?\.actualMetrics/)
+  assert.match(amrapResultsReviewHelpers, /row\.result\.actualMetrics\?\.\[field\.key\] \?\? field\.target/)
   assert.match(amrapResultsReviewView, /inputValue\(row, field\)/)
   assert.match(
     amrapResultsReviewView,
-    /resolveAmrapRoundTargets\(appearance, exercise\.supportedMetrics, round\.roundIndex\)/,
+    /result\?\.actualExerciseKey \?\? selectedExerciseKey\([\s\S]*?resolveAmrapRoundTargets\([\s\S]*?alternativeKey/,
   )
-  assert.match(
+  assert.match(amrapResultsReviewView, /@submit\.prevent="saveAllMetrics"/)
+  assert.match(amrapResultsReviewView, /Guardar métricas/)
+  assert.match(amrapResultsReviewView, /:disabled="saving \|\| !online \|\| !hasChanges"/)
+  assert.doesNotMatch(
     amrapResultsReviewView,
-    /Object\.keys\(row\.targets\)\.length[\s\S]*?statusDrafts\[row\.rowKey\] !== 'performed'/,
+    /<button[\s\S]*?Confirmar realizado|Registrar realizado|Marcar omitido/,
   )
   assert.match(amrapResultsReviewView, /metricPillColorClass\(metric\)/)
-  assert.match(amrapResultsReviewView, /savingKey === row\.rowKey \? 'Guardando…' : 'Confirmar realizado'/)
   assert.match(amrapResultsReviewView, /errors\[row\.rowKey\][\s\S]*?role="alert"/)
   assert.doesNotMatch(
     amrapResultsReviewView,
@@ -195,37 +222,34 @@ test('finished AMRAP hides planning content and shows only actual finish totals 
   assert.doesNotMatch(amrapResultsReviewView, /lime/i)
 })
 
-test('partial AMRAP form prefills editable metrics by round without duplicate target pills', () => {
-  const inputValue = amrapPartialRoundView.match(/function inputValue\([\s\S]*?\n}/)?.[0]
-  assert.match(amrapPartialRoundView, /Última ronda parcial/)
+test('final AMRAP round uses independent checkboxes and never invents metrics', () => {
+  assert.match(amrapPartialRoundView, /Última ronda/)
   assert.match(amrapPartialRoundView, /type="checkbox"/)
-  assert.match(amrapPartialRoundView, /@change="toggle\(row\.appearance\.key/)
+  assert.match(amrapPartialRoundView, /@change="selected\[row\.appearance\.key\]/)
   assert.match(
     amrapPartialRoundView,
-    /resolveAmrapRoundTargets\(appearance, exercise\.supportedMetrics, props\.roundIndex\)/,
+    /selectedExerciseKey\(props\.execution, props\.blockKey, appearance\)[\s\S]*?resolveAmrapRoundTargets\([\s\S]*?alternativeKey/,
   )
-  assert.match(amrapPartialRoundView, /metric: 'reps'/)
-  assert.match(amrapPartialRoundView, /actualMetricInputConstraints\(field\.key, \{ allowZeroReps: true \}\)/)
-  assert.match(amrapPartialRoundView, /:value="inputValue\(row, field\)"/)
-  assert.match(amrapPartialRoundView, /Boolean\(row\.result\) \|\| saving \|\| !online/)
-  assert.match(amrapPartialRoundView, /selected\[appearance\.key\] && !result/)
-  assert.match(amrapPartialRoundView, /:disabled="saving \|\| !online \|\| !hasPending"/)
+  assert.match(amrapPartialRoundView, /:disabled="saving \|\| !online \|\| Boolean\(row\.result\)"/)
   assert.match(amrapPartialRoundView, /@submit\.prevent="submit"/)
-  assert.match(amrapPartialRoundView, /Guardar ronda parcial/)
-  assert.match(amrapPartialRoundView, /role="alert"/)
-  assert.match(amrapPartialRoundView, /saving \? 'Guardando ronda parcial…' : 'Guardar ronda parcial'/)
-  assert.match(amrapPartialRoundView, /hasSavedPartial && !hasPending/)
-  assert.match(amrapPartialRoundView, /Ronda parcial guardada/)
-  assert.match(amrapPartialRoundView, /role="status"/)
-  assert.ok(inputValue)
-  assert.match(inputValue, /drafts\[row\.appearance\.key\]/)
-  assert.match(inputValue, /row\.result\?\.actualMetrics/)
-  assert.match(inputValue, /row\.targets\[field\.metric\]/)
-  assert.match(inputValue, /amrapMetricInputValue/)
-  assert.match(amrapPartialRoundView, /bg-\[var\(--trakia-save-action\)\]/)
-  assert.match(amrapView, /@save="flow\.savePartial"/)
-  assert.match(webStyles, /--trakia-save-action: #23576a/)
-  assert.match(webStyles, /--trakia-save-action-hover: #1c4857/)
+  assert.match(amrapPartialRoundView, /Finalizar AMRAP/)
+  assert.match(amrapFlow, /const canFinalize = computed\([\s\S]*?isFinished\.value[\s\S]*?!isClosing\.value/)
+  assert.match(
+    amrapFlow,
+    /const canClose = computed\([\s\S]*?isFinished\.value[\s\S]*?pendingRoundIndex\.value === null[\s\S]*?unreconciledRoundIndexes\.value\.length === 0/,
+  )
+  assert.match(
+    amrapFlow,
+    /async function finalize\(performedExerciseKeys: string\[\]\)[\s\S]*?saveFinalRound\(performedExerciseKeys\)[\s\S]*?finalizationPendingClose\.value = true[\s\S]*?close\(\)/,
+  )
+  assert.match(amrapFlow, /action: 'saveFinalRound'/)
+  assert.match(amrapFlow, /performedExerciseKeys: selectedKeys/)
+  assert.match(amrapFlow, /selectedKeys\.length !== block\.exercises\.length/)
+  assert.match(amrapResultsReviewHelpers, /export function initializeAmrapMetricDrafts/)
+  assert.match(amrapResultsReviewHelpers, /export async function saveAmrapMetricDrafts/)
+  assert.doesNotMatch(amrapResultsReviewHelpers, /actualMetrics\[field\.key\] = field\.target/)
+  assert.doesNotMatch(amrapPartialRoundView, /actualMetrics|type="number"/)
+  assert.match(amrapView, /@save="finalizeAmrap"/)
 })
 
 test('finalized session details show only the persisted execution summary and preserve calendar context', () => {

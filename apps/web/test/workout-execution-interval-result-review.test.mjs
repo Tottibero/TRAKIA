@@ -97,6 +97,64 @@ test('review maps supported metrics to separate planned targets and actual value
   assert.equal(rows[2].result.activeSeconds, 4)
 })
 
+test('review uses the selected interval alternative and its target overrides', () => {
+  const selected = {
+    ...execution,
+    snapshot: {
+      ...execution.snapshot,
+      session: {
+        ...execution.snapshot.session,
+        blocks: execution.snapshot.session.blocks.map((block) =>
+          block.key !== 'hiit'
+            ? block
+            : {
+                ...block,
+                phases: block.phases.map((phase) =>
+                  phase.key !== 'bike-work'
+                    ? phase
+                    : {
+                        ...phase,
+                        exercise: {
+                          ...phase.exercise,
+                          alternatives: [
+                            {
+                              key: 'bike-option',
+                              exerciseKey: 'air-bike-pro',
+                              targetOverrides: { calories: 11 },
+                            },
+                          ],
+                        },
+                      },
+                ),
+              },
+        ),
+      },
+      exercises: [
+        ...execution.snapshot.exercises,
+        {
+          key: 'air-bike-pro',
+          name: 'Air bike Pro',
+          category: 'cardio',
+          supportedMetrics: ['reps', 'calories'],
+        },
+      ],
+    },
+    exerciseSelections: [{ blockKey: 'hiit', plannedExerciseKey: 'bike', exerciseKey: 'air-bike-pro' }],
+    results: execution.results.map((result) =>
+      result.phaseKey === 'bike-work' ? { ...result, actualExerciseKey: 'air-bike-pro' } : result,
+    ),
+  }
+  const row = intervalResultReviewRows(selected)[0]
+  assert.equal(row.exercise.name, 'Air bike Pro')
+  assert.deepEqual(
+    row.fields.map(({ key, target }) => [key, target]),
+    [
+      ['reps', 18],
+      ['calories', 11],
+    ],
+  )
+})
+
 test('metric input constraints accept integer reps and decimal values without a step offset', () => {
   const reps = actualMetricInputConstraints('reps')
   assert.deepEqual(reps, { min: '1', step: '1' })
