@@ -1,3 +1,4 @@
+import { resolveExerciseTargets } from '@trakia/contracts'
 import { actualMetricInputConstraints } from './metric-input-constraints.js'
 
 const metricDefinitions = {
@@ -16,8 +17,24 @@ export function intervalResultReviewRows(execution) {
       (candidate) => candidate.type === 'intervals' && candidate.key === result.blockKey,
     )
     const phase = block?.phases.find(({ key }) => key === result.phaseKey)
-    const exerciseKey = result.actualExerciseKey ?? phase?.exercise?.exerciseKey
+    const plannedExercise = phase?.exercise
+    const persistedExerciseKey = execution.exerciseSelections?.find(
+      (selection) =>
+        selection.blockKey === result.blockKey && selection.plannedExerciseKey === plannedExercise?.key,
+    )?.exerciseKey
+    const exerciseKey = result.actualExerciseKey ?? persistedExerciseKey ?? plannedExercise?.exerciseKey
     const exercise = execution.snapshot.exercises.find(({ key }) => key === exerciseKey)
+    const alternativeKey = plannedExercise?.alternatives?.find(
+      ({ exerciseKey: key }) => key === exerciseKey,
+    )?.key
+    let targets = {}
+    if (plannedExercise && exercise) {
+      try {
+        targets = resolveExerciseTargets(plannedExercise, exercise.supportedMetrics, { alternativeKey })
+      } catch {
+        targets = {}
+      }
+    }
     const fields =
       result.status === 'skipped' || !exercise
         ? []
@@ -27,7 +44,7 @@ export function intervalResultReviewRows(execution) {
             return [
               {
                 ...definition,
-                target: phase?.exercise?.targets?.[metric],
+                target: targets[metric],
                 actual: result.actualMetrics?.[definition.key],
               },
             ]

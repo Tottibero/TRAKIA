@@ -138,6 +138,92 @@ test('selection groups expose the principal and all three planned alternatives w
   assert.equal(blockHasAlternatives(execution, 'main-lifts'), true)
 })
 
+test('HIIT selection groups preserve work and active-rest appearances, overrides, and phase windows', () => {
+  const withIntervals = structuredClone(execution)
+  withIntervals.snapshot.session.blocks.push({
+    type: 'intervals',
+    key: 'hiit',
+    cycles: 3,
+    phases: [
+      {
+        type: 'work',
+        key: 'work-one',
+        windowSeconds: 30,
+        exercise: {
+          key: 'work-one-exercise',
+          exerciseKey: 'burpee',
+          targets: { duration: 30 },
+          alternatives: [{ key: 'bike-one', exerciseKey: 'air-bike', targetOverrides: { duration: 35 } }],
+        },
+      },
+      {
+        type: 'work',
+        key: 'work-two',
+        windowSeconds: 20,
+        exercise: {
+          key: 'work-two-exercise',
+          exerciseKey: 'burpee',
+          targets: { duration: 20 },
+          alternatives: [{ key: 'bike-two', exerciseKey: 'air-bike', targetOverrides: { duration: 25 } }],
+        },
+      },
+      {
+        type: 'rest',
+        key: 'active-rest',
+        windowSeconds: 40,
+        exercise: {
+          key: 'walk-appearance',
+          exerciseKey: 'walk',
+          targets: { distance: 80 },
+          alternatives: [{ key: 'easy-bike', exerciseKey: 'easy-bike', targetOverrides: { distance: 60 } }],
+        },
+      },
+      { type: 'rest', key: 'passive-rest', windowSeconds: 15 },
+    ],
+  })
+  withIntervals.snapshot.exercises.push(
+    ...[
+      ['burpee', 'Burpee', ['duration']],
+      ['air-bike', 'Air bike', ['duration']],
+      ['walk', 'Caminar suave', ['distance']],
+      ['easy-bike', 'Pedaleo suave', ['distance']],
+    ].map(([key, name, supportedMetrics]) => ({
+      key,
+      name,
+      category: 'cardio',
+      supportedMetrics,
+      externalReferences: [],
+    })),
+  )
+
+  const groups = plannedSelectionGroups(withIntervals, 'hiit')
+  assert.deepEqual(
+    groups.map(({ plannedExerciseKey, title }) => [plannedExerciseKey, title]),
+    [
+      ['work-one-exercise', 'Trabajo · 30 s'],
+      ['work-two-exercise', 'Trabajo · 20 s'],
+      ['walk-appearance', 'Descanso activo · 40 s'],
+    ],
+  )
+  assert.equal(groups[0].selectedExerciseKey, 'burpee')
+  assert.deepEqual(groups[0].options[1].targets, ['35 s'])
+  assert.deepEqual(groups[2].options[1].targets, ['60 m'])
+  assert.equal(withIntervals.snapshot.session.blocks.at(-1).phases[0].windowSeconds, 30)
+  assert.equal(blockHasAlternatives(withIntervals, 'hiit'), true)
+  assert.equal(blockSelectionConfirmed(withIntervals, 'hiit'), false)
+
+  withIntervals.exerciseSelections = groups.map(({ plannedExerciseKey }) => ({
+    blockKey: 'hiit',
+    plannedExerciseKey,
+    exerciseKey: 'air-bike',
+  }))
+  assert.equal(blockSelectionConfirmed(withIntervals, 'hiit'), true)
+  assert.equal(
+    selectedExerciseKey(withIntervals, 'hiit', { key: 'work-two-exercise', exerciseKey: 'burpee' }),
+    'air-bike',
+  )
+})
+
 test('server-confirmed choices restore directly and circuit targets follow the selected appearance and round', () => {
   const recovered = {
     ...execution,

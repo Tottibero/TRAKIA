@@ -7,7 +7,14 @@ import type {
   WorkoutExecutionIntervalResponse,
   WorkoutExecutionOpenResponse,
   WorkoutExecutionPauseResponse,
+  WorkoutExecutionExerciseSelectionsRequest,
+  WorkoutExecutionExerciseSelectionsResponse,
 } from '@trakia/contracts'
+import {
+  blockHasAlternatives,
+  blockSelectionConfirmed,
+  plannedSelectionGroups,
+} from './exercise-selection.ts'
 
 type Identity = Pick<WorkoutExecutionIntervalRequest, 'blockKey' | 'cycleIndex' | 'phaseKey'>
 
@@ -35,6 +42,10 @@ export function createOnlineIntervalFlow(
     pause: (id: string) => Promise<WorkoutExecutionPauseResponse>
     resume: (id: string, input: { pauseStartedAt: string }) => Promise<WorkoutExecutionPauseResponse>
     close: (id: string, input?: WorkoutExecutionCloseRequest) => Promise<WorkoutExecutionCloseResponse>
+    updateExerciseSelections?: (
+      id: string,
+      input: WorkoutExecutionExerciseSelectionsRequest,
+    ) => Promise<WorkoutExecutionExerciseSelectionsResponse>
     onExecutionChanged?: () => void
   },
   requestId?: string,
@@ -45,6 +56,7 @@ export function createOnlineIntervalFlow(
   const isBusy = ref(false)
   const isPausing = ref(false)
   const isClosing = ref(false)
+  const isSavingSelection = ref(false)
   const hasPendingMetrics = ref(false)
   const isOnline = ref(typeof navigator === 'undefined' ? false : Boolean(navigator.onLine))
   const errorMessage = ref<string | null>(null)
@@ -84,9 +96,42 @@ export function createOnlineIntervalFlow(
       currentBlock.value?.phases.find(({ type }) => type === 'work') ??
       null,
   )
-  const currentExercise = computed(() => {
-    const exerciseKey = currentPhase.value?.exercise?.exerciseKey
-    return execution.value?.snapshot.exercises.find(({ key }) => key === exerciseKey)?.name ?? null
+  const needsInitialSelection = computed(() => {
+    const exec = execution.value
+    const block = currentBlock.value
+    return Boolean(
+      exec && block && blockHasAlternatives(exec, block.key) && !blockSelectionConfirmed(exec, block.key),
+    )
+  })
+  const selectionGroups = computed(() => {
+    const exec = execution.value
+    const block = currentBlock.value
+    return exec && block ? plannedSelectionGroups(exec, block.key) : []
+  })
+  const passiveRestRows = computed(() =>
+    (currentBlock.value?.phases ?? [])
+      .filter((phase) => phase.type === 'rest' && !phase.exercise)
+      .map((phase) => ({
+        key: phase.key,
+        label: 'Descanso pasivo',
+        detail: `${phase.windowSeconds} s`,
+      })),
+  )
+  const currentExerciseOption = computed(() => {
+    const phase = currentPhase.value
+    if (!phase?.exercise) return null
+    const group = selectionGroups.value.find(
+      ({ plannedExerciseKey }) => plannedExerciseKey === phase.exercise?.key,
+    )
+    return group?.options.find(({ exerciseKey }) => exerciseKey === group.selectedExerciseKey) ?? null
+  })
+  const currentExerciseMedia = computed(() => {
+    const exerciseKey = currentExerciseOption.value?.exerciseKey
+    return execution.value?.snapshot.exercises.find(({ key }) => key === exerciseKey) ?? null
+  })
+  const currentExercise = computed(() => currentExerciseMedia.value?.name ?? null)
+  const currentExerciseTargets = computed(() => {
+    return currentExerciseOption.value?.targets ?? []
   })
   const cycleIndex = computed(
     () => activeTimer.value?.cycleIndex ?? nextPendingIdentity(execution.value, blockKey)?.cycleIndex ?? 1,
@@ -114,13 +159,18 @@ export function createOnlineIntervalFlow(
     () => currentBlock.value?.phases.findIndex(({ key }) => key === currentPhase.value?.key) ?? -1,
   )
   const nextExercise = computed(() => {
-    const exerciseKey = nextPhase.value?.phase.exercise?.exerciseKey
-    return execution.value?.snapshot.exercises.find(({ key }) => key === exerciseKey)?.name ?? null
+    const phase = nextPhase.value?.phase
+    if (!phase?.exercise) return null
+    const group = selectionGroups.value.find(
+      ({ plannedExerciseKey }) => plannedExerciseKey === phase.exercise?.key,
+    )
+    return group?.options.find(({ exerciseKey }) => exerciseKey === group.selectedExerciseKey)?.name ?? null
   })
   const canStart = computed(() =>
     Boolean(
       currentBlock.value &&
       !activeTimer.value &&
+      !needsInitialSelection.value &&
       nextPendingIdentity(execution.value, blockKey) &&
       isOnline.value &&
       !isBusy.value,
@@ -179,8 +229,40 @@ export function createOnlineIntervalFlow(
   async function start() {
     const block = currentBlock.value
     const identity = nextPendingIdentity(execution.value, blockKey)
-    if (!block || !identity || !canStart.value || isBusy.value) return
+    if (!block || !identity || needsInitialSelection.value || !canStart.value || isBusy.value) return
     await perform({ ...identity, action: 'start' })
+  }
+
+  async function confirmSelections(selections: WorkoutExecutionExerciseSelectionsRequest['selections']) {
+    const exec = execution.value
+    const block = currentBlock.value
+    if (
+      !exec ||
+      !block ||
+      !needsInitialSelection.value ||
+      !dependencies.updateExerciseSelections ||
+      isSavingSelection.value ||
+      !isOnline.value
+    )
+      return false
+    isSavingSelection.value = true
+    errorMessage.value = null
+    try {
+      const response = await dependencies.updateExerciseSelections(exec.id, {
+        blockKey: block.key,
+        selections,
+      })
+      if (response.executionId !== exec.id || response.blockKey !== block.key)
+        throw new Error('Interval selection confirmation mismatch')
+      execution.value = { ...exec, exerciseSelections: response.exerciseSelections }
+      dependencies.onExecutionChanged?.()
+      return true
+    } catch {
+      errorMessage.value = 'No se confirmaron los ejercicios. Vuelve a intentarlo.'
+      return false
+    } finally {
+      isSavingSelection.value = false
+    }
   }
 
   async function advance() {
@@ -311,6 +393,8 @@ export function createOnlineIntervalFlow(
     currentBlock,
     currentPhase,
     currentExercise,
+    currentExerciseMedia,
+    currentExerciseTargets,
     nextPhase,
     nextExercise,
     cycleIndex,
@@ -318,6 +402,7 @@ export function createOnlineIntervalFlow(
     isBusy,
     isPausing,
     isClosing,
+    isSavingSelection,
     isOnline,
     errorMessage,
     isPaused,
@@ -326,6 +411,9 @@ export function createOnlineIntervalFlow(
     remainingSeconds,
     timerDisplay,
     canStart,
+    needsInitialSelection,
+    selectionGroups,
+    passiveRestRows,
     canReview,
     canClose,
     isClosed,
@@ -334,6 +422,7 @@ export function createOnlineIntervalFlow(
     tick,
     recover,
     start,
+    confirmSelections,
     advance,
     finishEarly,
     skip,

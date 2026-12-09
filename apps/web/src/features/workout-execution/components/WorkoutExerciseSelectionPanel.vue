@@ -27,17 +27,21 @@ export type ExerciseSelectionGroup = {
   selectedExerciseKey: string
   options: ExerciseSelectionOption[]
 }
+export type ExerciseSelectionContextRow = { key: string; label: string; detail: string }
 
 const props = defineProps<{
   executionId: string
   blockName: string
   groups: ExerciseSelectionGroup[]
+  contextRows?: ExerciseSelectionContextRow[]
+  disabled?: boolean
   saving?: boolean
   error?: boolean
   errorMessage?: string
   buttonLabel?: string
   subtitle?: string
   displayHeading?: boolean
+  showGroupTitles?: boolean
 }>()
 const emit = defineEmits<{
   confirm: [selections: Array<{ plannedExerciseKey: string; exerciseKey: string }>]
@@ -145,7 +149,9 @@ async function closeInfo() {
     </h1>
     <p v-if="subtitle" class="-mt-3 text-center text-sm text-[var(--trakia-muted)]">{{ subtitle }}</p>
     <fieldset v-for="group in groups" :key="group.plannedExerciseKey" class="min-w-0">
-      <legend v-if="groups.length > 1" class="mb-2 text-base font-semibold">{{ group.title }}</legend>
+      <legend v-if="showGroupTitles || groups.length > 1" class="mb-2 text-base font-semibold">
+        {{ group.title }}
+      </legend>
       <div class="grid grid-cols-2 gap-3">
         <ExerciseMediaCard
           v-for="option in group.options"
@@ -164,6 +170,14 @@ async function closeInfo() {
         />
       </div>
     </fieldset>
+    <div
+      v-for="row in contextRows ?? []"
+      :key="row.key"
+      class="flex min-h-11 items-center justify-between gap-3 border-y border-[var(--trakia-border)] py-2 text-sm"
+    >
+      <span class="font-medium text-[var(--trakia-text)]">{{ row.label }}</span>
+      <span class="text-[var(--trakia-muted)]">{{ row.detail }}</span>
+    </div>
     <p v-if="error && errorMessage" class="text-center text-sm text-[var(--trakia-danger)]" role="alert">
       {{ errorMessage }}
     </p>
@@ -178,7 +192,9 @@ async function closeInfo() {
     <button
       class="inline-flex min-h-14 w-full items-center justify-center rounded-lg bg-[#C81F19] px-5 py-4 text-base font-semibold text-white transition-colors hover:bg-[#A91B16] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#FE514A] disabled:cursor-not-allowed disabled:opacity-60"
       type="button"
-      :disabled="saving || groups.some(({ plannedExerciseKey }) => !localSelections[plannedExerciseKey])"
+      :disabled="
+        disabled || saving || groups.some(({ plannedExerciseKey }) => !localSelections[plannedExerciseKey])
+      "
       @click="confirm"
     >
       {{ buttonLabel ?? 'Continuar' }}

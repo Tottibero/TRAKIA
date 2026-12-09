@@ -97,8 +97,8 @@ test('el botón de información no comparte la acción de selección de la tarje
     new URL('../src/features/workout-execution/components/ExerciseMediaDetail.vue', import.meta.url),
     'utf8',
   )
-  const select = card.indexOf('<button\n      class="exercise-media-card__select"')
-  const info = card.indexOf('<button\n      class="exercise-media-card__info"')
+  const select = card.indexOf('class="exercise-media-card__select"')
+  const info = card.indexOf('class="exercise-media-card__info"')
   assert.ok(select >= 0 && info > select)
   assert.match(card.slice(select, info), /@click="emit\('select', exerciseKey\)"/)
   assert.match(card.slice(info), /@click\.stop="openInfo"/)
@@ -126,6 +126,28 @@ test('el botón de información no comparte la acción de selección de la tarje
     /function scrollToHeader\(behavior: 'auto' \| 'smooth'\)[\s\S]*scrollIntoView\(\{ behavior, block: 'start' \}\)/,
   )
   assert.match(detail, /ref="detailHeader"/)
+})
+
+test('el modo solo lectura conserva el acceso multimedia sin exponer la acción de selección', async () => {
+  const card = await readFile(
+    new URL('../src/features/workout-execution/components/ExerciseMediaCard.vue', import.meta.url),
+    'utf8',
+  )
+  const activeMedia = await readFile(
+    new URL(
+      '../src/features/workout-execution/components/WorkoutExecutionExerciseMedia.vue',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  assert.match(card, /v-if="!displayOnly"\s+class="exercise-media-card__select"/)
+  assert.match(card, /<div v-else class="exercise-media-card__display">/)
+  assert.match(activeMedia, /useExecutionExerciseEnrichment/)
+  assert.match(activeMedia, /display-only[\s\S]*@info="openInfo"/)
+  assert.match(activeMedia, /<ExerciseMediaDetail[\s\S]*@close="closeInfo"/)
+  assert.match(activeMedia, /scrollToHeader\(scrollBehavior\(\)\)/)
+  assert.match(activeMedia, /trigger\.scrollIntoView\(\{ behavior: scrollBehavior\(\), block: 'center' \}\)/)
+  assert.doesNotMatch(activeMedia, /flow\.(?:start|pause|resume|transition)|emit\(['"]select/)
 })
 
 test('el panel multimedia reutilizable cubre fuerza, circuito fijo y AMRAP', async () => {

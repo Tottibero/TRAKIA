@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { metricPillColorClass } from '../../../shared/utils/metric-pill-presentation'
+import WorkoutExecutionExerciseMedia from './WorkoutExecutionExerciseMedia.vue'
 import type { OnlineCircuitEntry } from '../online-circuit-flow'
 
-defineProps<{ entries: OnlineCircuitEntry[]; canChangeExercise?: boolean }>()
+defineProps<{ executionId: string; entries: OnlineCircuitEntry[]; canChangeExercise?: boolean }>()
 const emit = defineEmits<{ changeExercise: [appearanceKey: string] }>()
 
 function targetDisplay(target: OnlineCircuitEntry['targets'][number]) {
@@ -17,8 +18,8 @@ function targetDisplay(target: OnlineCircuitEntry['targets'][number]) {
 <template>
   <section aria-label="Ejercicios y objetivos de la ronda" class="space-y-3">
     <article v-for="entry in entries" :key="entry.appearance.key">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
-        <h2 class="min-w-0 break-words text-base font-semibold">{{ entry.exercise.name }}</h2>
+      <div class="space-y-2">
+        <WorkoutExecutionExerciseMedia :execution-id="executionId" :exercise="entry.exercise" compact />
         <ul v-if="entry.targets.length" class="flex min-w-0 flex-wrap gap-1.5">
           <li
             v-for="target in entry.targets"

@@ -26,6 +26,8 @@ const props = withDefaults(
     loading?: boolean
     selected?: boolean
     primary?: boolean
+    displayOnly?: boolean
+    compact?: boolean
   }>(),
   {
     targets: () => [],
@@ -34,6 +36,8 @@ const props = withDefaults(
     loading: false,
     selected: false,
     primary: false,
+    displayOnly: false,
+    compact: false,
   },
 )
 
@@ -55,8 +59,12 @@ function openInfo(event: { currentTarget: unknown }) {
 </script>
 
 <template>
-  <article class="exercise-media-card" :class="{ 'is-selected': selected }">
+  <article
+    class="exercise-media-card"
+    :class="{ 'is-selected': selected, 'is-display-only': displayOnly, 'is-compact': compact }"
+  >
     <button
+      v-if="!displayOnly"
       class="exercise-media-card__select"
       type="button"
       :aria-label="cardLabel"
@@ -88,6 +96,28 @@ function openInfo(event: { currentTarget: unknown }) {
         </span>
       </span>
     </button>
+    <div v-else class="exercise-media-card__display">
+      <ExerciseMediaImage
+        :category="category"
+        :src="media?.src"
+        :kind="media?.kind"
+        :video-id="media?.kind === 'youtube' ? media.videoId : undefined"
+        :alt="media?.kind === 'wger' ? `Imagen de ${name}` : ''"
+        :loading="loading"
+        compact
+      />
+      <span class="exercise-media-card__copy">
+        <span class="exercise-media-card__name">{{ name }}</span>
+        <span v-if="targets.length" class="exercise-media-card__targets" aria-label="Objetivos deportivos">
+          <span
+            v-for="(target, index) in targets"
+            :key="`${target}-${index}`"
+            class="exercise-media-card__target"
+            >{{ target }}</span
+          >
+        </span>
+      </span>
+    </div>
     <button
       class="exercise-media-card__info"
       type="button"
@@ -119,6 +149,58 @@ function openInfo(event: { currentTarget: unknown }) {
 .exercise-media-card.is-selected {
   border-color: var(--trakia-primary, #fe271f);
   background: #171312;
+}
+.exercise-media-card.is-display-only {
+  height: auto;
+  min-height: 94px;
+  align-items: stretch;
+}
+.exercise-media-card__display {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+}
+.exercise-media-card.is-display-only :deep(.exercise-media-image) {
+  width: 108px;
+  height: 92px;
+  flex: 0 0 108px;
+  aspect-ratio: auto;
+  border-right: 1px solid var(--trakia-border, #303434);
+  border-bottom: 0;
+}
+.exercise-media-card.is-display-only .exercise-media-card__copy {
+  flex: 1;
+  padding: 10px 4px 10px 12px;
+}
+.exercise-media-card.is-display-only .exercise-media-card__name {
+  font-size: 15px;
+  line-height: 1.35;
+}
+.exercise-media-card.is-display-only .exercise-media-card__info {
+  position: static;
+  flex: 0 0 48px;
+  margin-right: 4px;
+}
+.exercise-media-card.is-display-only.is-compact {
+  min-height: 60px;
+}
+.exercise-media-card.is-display-only.is-compact :deep(.exercise-media-image) {
+  width: 52px;
+  height: 46px;
+  flex-basis: 52px;
+}
+.exercise-media-card.is-display-only.is-compact .exercise-media-card__copy {
+  padding: 8px;
+}
+.exercise-media-card.is-display-only.is-compact .exercise-media-card__name {
+  font-size: 13px;
+}
+.exercise-media-card.is-display-only.is-compact .exercise-media-card__info {
+  flex-basis: 44px;
+  width: 44px;
+  height: 44px;
+  margin-right: 4px;
 }
 .exercise-media-card:focus-within {
   outline: 2px solid var(--trakia-focus, #fe514a);

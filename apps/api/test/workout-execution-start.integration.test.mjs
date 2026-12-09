@@ -133,6 +133,24 @@ test('account-owned online workout execution persists and recovers a strength se
       category: 'strength',
       supportedMetrics: ['reps', 'weight', 'rpe'],
     })
+    await exercises.createFromDefinition({
+      key: 'interval-burpee',
+      name: 'Burpee',
+      category: 'cardio',
+      supportedMetrics: ['duration'],
+    })
+    await exercises.createFromDefinition({
+      key: 'interval-bike',
+      name: 'Air bike',
+      category: 'cardio',
+      supportedMetrics: ['duration', 'rpe'],
+    })
+    await exercises.createFromDefinition({
+      key: 'interval-walk',
+      name: 'Caminar suave',
+      category: 'cardio',
+      supportedMetrics: ['duration'],
+    })
     const plans = new TrainingPlanService(dataSource, exercises)
     const today = getMadridCivilDate(new Date())
     const tomorrowDate = new Date(`${today}T00:00:00.000Z`)
@@ -142,7 +160,7 @@ test('account-owned online workout execution persists and recovers a strength se
       name: 'Press banca',
       startDate: today,
       endDate: tomorrowDate.toISOString().slice(0, 10),
-      days: ['monday', 'tuesday'].map((key) => ({
+      days: ['monday', 'tuesday', 'wednesday'].map((key) => ({
         type: 'session',
         key,
         date: today,
@@ -158,6 +176,40 @@ test('account-owned online workout execution persists and recovers a strength se
                 sets: 3,
                 alternatives: [{ key: 'incline', exerciseKey: 'incline-press' }],
               },
+            ],
+          },
+          {
+            type: 'intervals',
+            key: 'hiit',
+            cycles: 1,
+            phases: [
+              {
+                type: 'work',
+                key: 'work',
+                windowSeconds: 1,
+                exercise: {
+                  key: 'burpee-appearance',
+                  exerciseKey: 'interval-burpee',
+                  targets: { duration: 1 },
+                  alternatives: [
+                    { key: 'bike-work', exerciseKey: 'interval-bike', targetOverrides: { duration: 2 } },
+                  ],
+                },
+              },
+              {
+                type: 'rest',
+                key: 'active-rest',
+                windowSeconds: 1,
+                exercise: {
+                  key: 'walk-appearance',
+                  exerciseKey: 'interval-walk',
+                  targets: { duration: 1 },
+                  alternatives: [
+                    { key: 'bike-rest', exerciseKey: 'interval-bike', targetOverrides: { duration: 3 } },
+                  ],
+                },
+              },
+              { type: 'rest', key: 'passive-rest', windowSeconds: 1 },
             ],
           },
         ],
@@ -314,6 +366,92 @@ test('account-owned online workout execution persists and recovers a strength se
       service.recordResult(otherUserId, started.execution.id, { result: { ...result, id: randomUUID() } }),
       WorkoutExecutionSessionNotFoundError,
     )
+
+    const intervalExecution = await service.start(otherUserId, {
+      requestId: randomUUID(),
+      planId: savedPlan.id,
+      sessionId: sessionIds.wednesday,
+    })
+    const intervalSelections = await service.updateExerciseSelections(
+      otherUserId,
+      intervalExecution.execution.id,
+      {
+        blockKey: 'hiit',
+        selections: [
+          { plannedExerciseKey: 'burpee-appearance', exerciseKey: 'interval-bike' },
+          { plannedExerciseKey: 'walk-appearance', exerciseKey: 'interval-bike' },
+        ],
+      },
+    )
+    assert.equal(intervalSelections.exerciseSelections.length, 2)
+    const persistedIntervalSelections = await repository.findOneByOrFail({
+      id: intervalExecution.execution.id,
+    })
+    assert.deepEqual(persistedIntervalSelections.exerciseSelections, intervalSelections.exerciseSelections)
+    assert.equal(
+      persistedIntervalSelections.snapshot.session.blocks.find(({ key }) => key === 'hiit').phases[0]
+        .windowSeconds,
+      1,
+    )
+    await service.transitionInterval(otherUserId, intervalExecution.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'work',
+      action: 'start',
+    })
+    await dataSource.query(
+      `UPDATE workout_executions SET active_timer = jsonb_set(active_timer, '{startedAt}', to_jsonb((clock_timestamp() - interval '1.5 seconds')::text)) WHERE id = $1`,
+      [intervalExecution.execution.id],
+    )
+    await service.transitionInterval(otherUserId, intervalExecution.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'work',
+      action: 'advance',
+    })
+    await dataSource.query(
+      `UPDATE workout_executions SET active_timer = jsonb_set(active_timer, '{startedAt}', to_jsonb((clock_timestamp() - interval '1.5 seconds')::text)) WHERE id = $1`,
+      [intervalExecution.execution.id],
+    )
+    await service.transitionInterval(otherUserId, intervalExecution.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'active-rest',
+      action: 'advance',
+    })
+    const activeRestTimer = await repository.findOneByOrFail({ id: intervalExecution.execution.id })
+    assert.equal(activeRestTimer.activeTimer.phaseKey, 'passive-rest')
+    await dataSource.query(
+      `UPDATE workout_executions SET active_timer = jsonb_set(active_timer, '{startedAt}', to_jsonb((clock_timestamp() - interval '1.5 seconds')::text)) WHERE id = $1`,
+      [intervalExecution.execution.id],
+    )
+    await service.transitionInterval(otherUserId, intervalExecution.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'passive-rest',
+      action: 'advance',
+    })
+    const recoveredIntervals = await service.findOpen(otherUserId)
+    assert.deepEqual(
+      recoveredIntervals.execution.execution.results
+        .filter(({ type }) => type === 'intervals')
+        .map(({ phaseKey, actualExerciseKey }) => [phaseKey, actualExerciseKey]),
+      [
+        ['work', 'interval-bike'],
+        ['active-rest', 'interval-bike'],
+      ],
+    )
+    const activeRestResult = recoveredIntervals.execution.execution.results.find(
+      ({ type, phaseKey }) => type === 'intervals' && phaseKey === 'active-rest',
+    )
+    const savedActiveRestMetrics = await service.recordResultMetrics(
+      otherUserId,
+      intervalExecution.execution.id,
+      activeRestResult.id,
+      { actualMetrics: { rpe: 2 } },
+    )
+    assert.equal(savedActiveRestMetrics.result.actualExerciseKey, 'interval-bike')
+    assert.deepEqual(savedActiveRestMetrics.result.actualMetrics, { rpe: 2 })
 
     const secondStart = concurrentStarts.find(({ status }) => status === 'fulfilled').value
     const secondResult = { ...result, id: randomUUID() }

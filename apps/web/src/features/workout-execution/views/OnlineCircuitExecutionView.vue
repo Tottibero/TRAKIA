@@ -196,6 +196,7 @@ onBeforeUnmount(() => {
 
         <OnlineCircuitExerciseList
           v-if="!resultStage"
+          :execution-id="props.executionId"
           :entries="flow.entries.value"
           :can-change-exercise="canChangeExercise"
           @change-exercise="requestExerciseChange"

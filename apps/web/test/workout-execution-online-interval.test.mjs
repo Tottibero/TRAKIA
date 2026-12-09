@@ -46,9 +46,11 @@ function execution(overrides = {}) {
   }
 }
 
-function harness(initial = execution()) {
+function harness(initial = execution(), { failSelection = false } = {}) {
   let stored = initial
   const writes = []
+  const selectionWrites = []
+  let shouldFailSelection = failSelection
   let closeCalls = 0
   const dependencies = {
     getOpen: async () => ({ state: 'open', execution: { requestId: randomUUID(), execution: stored } }),
@@ -107,6 +109,18 @@ function harness(initial = execution()) {
       }
       return { execution: stored, replayed: false }
     },
+    updateExerciseSelections: async (id, input) => {
+      selectionWrites.push(input)
+      if (shouldFailSelection) throw new Error('selection unavailable')
+      stored = {
+        ...stored,
+        exerciseSelections: input.selections.map((selection) => ({
+          blockKey: input.blockKey,
+          ...selection,
+        })),
+      }
+      return { executionId: id, blockKey: input.blockKey, exerciseSelections: stored.exerciseSelections }
+    },
     pause: async () => {
       const pause = { startedAt: new Date().toISOString() }
       stored = { ...stored, status: 'paused', pauses: [...stored.pauses, pause] }
@@ -137,6 +151,10 @@ function harness(initial = execution()) {
   return {
     flow: createOnlineIntervalFlow(executionId, dependencies),
     writes,
+    selectionWrites,
+    set selectionFailure(value) {
+      shouldFailSelection = value
+    },
     get closeCalls() {
       return closeCalls
     },
@@ -152,6 +170,66 @@ test('routes online interval sessions to the HIIT execution view', () => {
     params: { executionId },
     query: { flow: 'online-intervals' },
   })
+})
+
+test('HIIT alternatives persist before starting and a failed save never starts the timer', async () => {
+  const initial = execution({
+    snapshot: {
+      ...execution().snapshot,
+      session: {
+        ...execution().snapshot.session,
+        blocks: [
+          {
+            type: 'intervals',
+            key: 'hiit',
+            cycles: 2,
+            phases: [
+              {
+                type: 'work',
+                key: 'work',
+                windowSeconds: 60,
+                exercise: {
+                  key: 'bike-appearance',
+                  exerciseKey: 'air-bike',
+                  targets: { duration: 60 },
+                  alternatives: [{ key: 'rower', exerciseKey: 'rower', targetOverrides: { duration: 45 } }],
+                },
+              },
+              { type: 'rest', key: 'rest', windowSeconds: 30 },
+            ],
+          },
+        ],
+      },
+      exercises: [
+        { key: 'air-bike', name: 'Air bike', category: 'cardio', supportedMetrics: ['duration'] },
+        { key: 'rower', name: 'Remo', category: 'cardio', supportedMetrics: ['duration'] },
+      ],
+    },
+  })
+  const testFlow = harness(initial, { failSelection: true })
+  const flow = testFlow.flow
+  flow.setOnline(true)
+  await flow.recover()
+
+  assert.equal(flow.needsInitialSelection.value, true)
+  assert.equal(flow.canStart.value, false)
+  assert.equal(flow.selectionGroups.value[0].options[1].targets[0], '45 s')
+  const selection = [{ plannedExerciseKey: 'bike-appearance', exerciseKey: 'rower' }]
+  assert.equal(await flow.confirmSelections(selection), false)
+  assert.equal(testFlow.writes.length, 0)
+  assert.equal(flow.activeTimer.value, null)
+  assert.match(flow.errorMessage.value, /No se confirmaron/)
+
+  testFlow.selectionFailure = false
+  assert.equal(await flow.confirmSelections(selection), true)
+  assert.equal(flow.needsInitialSelection.value, false)
+  assert.deepEqual(testFlow.selectionWrites, [
+    { blockKey: 'hiit', selections: selection },
+    { blockKey: 'hiit', selections: selection },
+  ])
+  await flow.start()
+  assert.equal(testFlow.writes[0].action, 'start')
+  assert.equal(testFlow.stored.exerciseSelections[0].exerciseKey, 'rower')
 })
 
 test('starts HIIT, pauses in work and rest, records early completion and skip without tick writes', async () => {

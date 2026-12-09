@@ -13,6 +13,7 @@ import {
 } from '../api/execution'
 import AmrapPartialRoundForm from '../components/AmrapPartialRoundForm.vue'
 import AmrapResultMetricsReview from '../components/AmrapResultMetricsReview.vue'
+import WorkoutExecutionExerciseMedia from '../components/WorkoutExecutionExerciseMedia.vue'
 import WorkoutExerciseSelectionPanel from '../components/WorkoutExerciseSelectionPanel.vue'
 import WorkoutExecutionSummary from '../components/WorkoutExecutionSummary.vue'
 import { metricPillColorClass } from '../../../shared/utils/metric-pill-presentation'
@@ -230,12 +231,11 @@ onBeforeUnmount(() => {
                     : 'flex-1'
                 "
               >
-                <h3
-                  class="break-words font-medium text-[var(--trakia-text)]"
-                  :class="flow.isRunning.value ? 'min-w-0 flex-[1_1_10rem]' : ''"
-                >
-                  {{ entry.exercise.name }}
-                </h3>
+                <WorkoutExecutionExerciseMedia
+                  :execution-id="flow.execution.value.id"
+                  :exercise="entry.exercise"
+                  compact
+                />
                 <ul
                   v-if="Object.keys(entry.targets).length"
                   class="flex flex-wrap"

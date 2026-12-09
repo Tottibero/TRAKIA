@@ -307,6 +307,14 @@ export class WorkoutExecutionStartService {
       const block = snapshot?.session.blocks.find(({ key }) => key === input.blockKey)
       if (!snapshot || !block) throw new WorkoutExecutionResultInvalidError()
       const appearances = exercisesForBlock(block)
+      if (
+        block.type === 'intervals' &&
+        (input.selections.length !== appearances.length ||
+          appearances.some((appearance) =>
+            input.selections.every(({ plannedExerciseKey }) => plannedExerciseKey !== appearance.key),
+          ))
+      )
+        throw new WorkoutExecutionResultInvalidError()
       for (const selection of input.selections) {
         const appearance = appearances.find(({ key }) => key === selection.plannedExerciseKey)
         const exercise = snapshot.exercises.find(({ key }) => key === selection.exerciseKey)
@@ -361,6 +369,15 @@ export class WorkoutExecutionStartService {
       )
       if (isDeepStrictEqual(record.exerciseSelections ?? [], exerciseSelections))
         return { executionId, blockKey: input.blockKey, exerciseSelections }
+
+      if (
+        block.type === 'intervals' &&
+        (record.activeTimer?.blockKey === block.key ||
+          (record.results ?? []).some(
+            (result) => result.type === 'intervals' && result.blockKey === block.key,
+          ))
+      )
+        throw new WorkoutExecutionResultConflictError()
 
       if (record.amrap?.blockKey === input.blockKey) throw new WorkoutExecutionResultConflictError()
 
@@ -873,6 +890,19 @@ export class WorkoutExecutionStartService {
         const firstWork = block.phases.find((candidate) => candidate.type === 'work')
         const existingTimer = record.activeTimer
         if (
+          block.phases.some((candidate) => candidate.exercise?.alternatives?.length) &&
+          !block.phases
+            .filter((candidate) => candidate.exercise)
+            .every((candidate) =>
+              record.exerciseSelections?.some(
+                (selection) =>
+                  selection.blockKey === block.key &&
+                  selection.plannedExerciseKey === candidate.exercise?.key,
+              ),
+            )
+        )
+          throw new WorkoutExecutionResultConflictError()
+        if (
           existingTimer?.kind === 'intervalWork' &&
           existingTimer.blockKey === block.key &&
           existingTimer.cycleIndex === input.cycleIndex &&
@@ -920,7 +950,7 @@ export class WorkoutExecutionStartService {
             phaseKey: phase.key,
             status: input.action === 'skip' ? 'skipped' : 'interrupted',
             ...(input.action === 'finish' && phase.type === 'work'
-              ? { actualExerciseKey: phase.exercise.exerciseKey }
+              ? { actualExerciseKey: selectedExerciseKey(record, block.key, phase.exercise.key) }
               : {}),
             ...(input.action === 'finish' ? { activeSeconds: elapsed } : {}),
           },
@@ -955,7 +985,7 @@ export class WorkoutExecutionStartService {
             currentPhase.windowSeconds,
             record.pauses ?? [],
           )
-          if (currentPhase.type === 'work') {
+          if (currentPhase.type === 'work' || (currentPhase.type === 'rest' && currentPhase.exercise)) {
             record.results = [
               ...(record.results ?? []),
               {
@@ -964,11 +994,14 @@ export class WorkoutExecutionStartService {
                 blockKey: block.key,
                 cycleIndex: phaseTimer.cycleIndex,
                 phaseKey: phaseTimer.phaseKey,
-                status: 'completed',
-                ...(currentPhase.type === 'work'
-                  ? { actualExerciseKey: currentPhase.exercise.exerciseKey }
+                status: currentPhase.type === 'work' ? 'completed' : 'performed',
+                ...(currentPhase.exercise
+                  ? { actualExerciseKey: selectedExerciseKey(record, block.key, currentPhase.exercise.key) }
                   : {}),
                 activeSeconds: currentPhase.windowSeconds,
+                ...(currentPhase.type === 'rest'
+                  ? { windowProgressSeconds: currentPhase.windowSeconds }
+                  : {}),
               },
             ]
           }
@@ -1177,10 +1210,6 @@ export class WorkoutExecutionStartService {
               (current.round.roundIndex <= record.amrap.rounds.length ||
                 current.round.roundIndex === record.amrap.rounds.length + 1),
             ))
-      const intervalWorkResult =
-        current.type === 'intervals' &&
-        (current.status === 'completed' || current.status === 'interrupted') &&
-        current.activeSeconds !== undefined
       const intervalBlock =
         current.type === 'intervals'
           ? record.snapshot?.session.blocks.find(
@@ -1188,16 +1217,32 @@ export class WorkoutExecutionStartService {
                 block.type === 'intervals' && block.key === current.blockKey,
             )
           : undefined
+      const intervalPhase =
+        current.type === 'intervals'
+          ? intervalBlock?.phases.find(({ key }) => key === current.phaseKey)
+          : undefined
       const intervalExerciseKey =
         current.type === 'intervals'
           ? (current.actualExerciseKey ??
-            intervalBlock?.phases.find((phase) => phase.type === 'work' && phase.key === current.phaseKey)
-              ?.exercise?.exerciseKey)
+            (intervalPhase?.exercise
+              ? selectedExerciseKey(record, current.blockKey, intervalPhase.exercise.key)
+              : undefined))
           : undefined
+      const intervalWorkResult =
+        current.type === 'intervals' &&
+        intervalPhase?.type === 'work' &&
+        (current.status === 'completed' || current.status === 'interrupted') &&
+        current.activeSeconds !== undefined
+      const intervalActiveRestResult =
+        current.type === 'intervals' &&
+        intervalPhase?.type === 'rest' &&
+        intervalPhase.exercise !== undefined &&
+        current.status === 'performed' &&
+        current.activeSeconds !== undefined
       if (
         (current.type !== 'intervals' && current.status !== 'performed') ||
         (!current.actualExerciseKey && !intervalExerciseKey) ||
-        (!timedSet && !recordedCircuitRound && !intervalWorkResult)
+        (!timedSet && !recordedCircuitRound && !intervalWorkResult && !intervalActiveRestResult)
       )
         throw new WorkoutExecutionResultInvalidError()
       if (current.actualMetrics) {

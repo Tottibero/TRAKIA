@@ -10,7 +10,7 @@ Este bloque incorpora información e imágenes externas de ejercicios y selecci�
 | [HC-09-04](HC-09-04.md) | Completada | Selección persistida de alternativas en fuerza y superseries; `pnpm check`, integración `trakia_test` y auditoría arquitectónica sin hallazgos. Aceptación registrada en el cierre local. |
 | [HC-09-05](HC-09-05.md) | Completada | Aceptación funcional/visual, `pnpm check`, integración `trakia_test` y auditoría arquitectónica sin hallazgos; cierre local registrado. |
 | [HC-09-05b](HC-09-05b.md) | Completada | Registro AMRAP simplificado, objetivos editables en un envío y reconciliación idempotente; `pnpm check`, integración `trakia_test` y auditoría arquitectónica favorables. La repetición manual posterior al último cambio queda como seguimiento. |
-| HC-09-06 | Prevista | Alternativas en HIIT e intervalos. |
+| [HC-09-06](HC-09-06.md) | Completada | Alternativas HIIT, RPE en descansos activos y multimedia compartida de ejecución para cinco modalidades; verificaciones automáticas y auditoría arquitectónica satisfactorias. Prueba manual aceptada por el propietario; cierre local registrado. |
 | HC-09-07 | Prevista | Verificación integral y cierre del bloque. |
 
-Las dependencias y decisiones abiertas están en [el diseño](exercise-enrichment-design.md). La especificación de HC-09-05 procede de la solicitud aprobada del propietario; HC-09-06 y HC-09-07 siguen pendientes de autorización.
+Las dependencias y decisiones abiertas están en [el diseño](exercise-enrichment-design.md). La especificación de HC-09-05 procede de la solicitud aprobada del propietario; HC-09-06 queda completada con prueba manual aceptada y auditoría arquitectónica favorable. HC-09-07 sigue pendiente de autorización.

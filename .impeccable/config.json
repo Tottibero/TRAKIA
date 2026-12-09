@@ -48,6 +48,30 @@
         "files": ["docs/design/hc-09-05b-propuesta.html"],
         "createdAt": "2026-12-07T15:03:17.942Z",
         "reason": "User confirmed the 68px timer exception for this proposal; its size is equivalent to the existing text-7xl/text-8xl AMRAP timer."
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(34, 23, 22)",
+        "createdAt": "2026-12-08T22:34:34.013Z",
+        "reason": "HC-09-06 uses the selected-card color-mix from the approved proposal; the rendered color is derived from the existing TRAKIA semantic surface and danger tokens."
+      },
+      {
+        "rule": "design-system-color",
+        "value": "rgb(67, 63, 50)",
+        "createdAt": "2026-12-08T22:34:34.022Z",
+        "reason": "HC-09-06 uses the duration-pill color-mix from existing TRAKIA semantic time and surface tokens; this rendered blend is intentional."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "sfmono-regular",
+        "createdAt": "2026-12-09T10:14:39.907Z",
+        "reason": "HC-09-06 media proposal preserves the existing workout timer typeface used by the production executor (font-mono); this is not a new typography choice."
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "72px",
+        "createdAt": "2026-12-09T10:18:37.932Z",
+        "reason": "HC-09-06 executor media mock preserves the existing production HIIT timer scale of Tailwind text-7xl; no new timer typography is introduced."
       }
     ]
   }

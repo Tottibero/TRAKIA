@@ -18,6 +18,7 @@ import {
 } from '../api/execution'
 import { invalidateTrainingPlanExecutionQueries } from '../execution-query-invalidation.js'
 import WorkoutPlannedTargets from '../components/WorkoutPlannedTargets.vue'
+import WorkoutExecutionExerciseMedia from '../components/WorkoutExecutionExerciseMedia.vue'
 import WorkoutExecutionSummary from '../components/WorkoutExecutionSummary.vue'
 import WorkoutExerciseSelectionPanel from '../components/WorkoutExerciseSelectionPanel.vue'
 import { createOnlineStrengthFlow } from '../online-strength-flow'
@@ -223,6 +224,12 @@ onBeforeUnmount(() => {
         </p>
 
         <WorkoutPlannedTargets :targets="flow.plannedTargets.value" />
+
+        <WorkoutExecutionExerciseMedia
+          v-if="flow.execution.value && flow.plannedUnit.value"
+          :execution-id="flow.execution.value.id"
+          :exercise="flow.plannedUnit.value.exercise"
+        />
 
         <button
           v-if="canChangeExercise"

@@ -13,23 +13,38 @@ export function plannedSelectionGroups(
   if (
     !block ||
     (block.type !== 'sets' &&
-      !(block.type === 'circuit' && (block.mode === 'rounds' || block.mode === 'amrap')))
+      !(block.type === 'circuit' && (block.mode === 'rounds' || block.mode === 'amrap')) &&
+      block.type !== 'intervals')
   )
     return []
-  return block.exercises.map((appearance) => {
+  const appearances =
+    block.type === 'intervals'
+      ? block.phases.flatMap((phase) => (phase.exercise ? [{ phase, appearance: phase.exercise }] : []))
+      : block.exercises.map((appearance) => ({ appearance, phase: undefined }))
+  return appearances.map(({ appearance, phase }) => {
     const current =
       execution.exerciseSelections?.find(
         (selection) => selection.blockKey === blockKey && selection.plannedExerciseKey === appearance.key,
       )?.exerciseKey ?? appearance.exerciseKey
     const options = [
-      { key: appearance.key, exerciseKey: appearance.exerciseKey, targetOverrides: undefined, primary: true },
-      ...(appearance.alternatives ?? []).map((alternative) => ({ ...alternative, primary: false })),
+      {
+        key: appearance.key,
+        exerciseKey: appearance.exerciseKey,
+        alternativeKey: undefined,
+        primary: true,
+      },
+      ...(appearance.alternatives ?? []).map((alternative) => ({
+        exerciseKey: alternative.exerciseKey,
+        alternativeKey: alternative.key,
+        primary: false,
+      })),
     ]
     return {
       plannedExerciseKey: appearance.key,
-      title:
-        execution.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)?.name ??
-        appearance.exerciseKey,
+      title: phase
+        ? `${phase.type === 'work' ? 'Trabajo' : phase.exercise ? 'Descanso activo' : 'Descanso pasivo'} · ${phase.windowSeconds} s`
+        : (execution.snapshot.exercises.find(({ key }) => key === appearance.exerciseKey)?.name ??
+          appearance.exerciseKey),
       selectedExerciseKey: current,
       options: options.map((option) => {
         const exercise = execution.snapshot.exercises.find(({ key }) => key === option.exerciseKey)!
@@ -44,7 +59,8 @@ export function plannedSelectionGroups(
             ? undefined
             : indexedOverrides?.find(({ index }) => index === contextIndex)?.targetOverrides
         const targets = resolveExerciseTargets(appearance as never, exercise.supportedMetrics, {
-          targetOverrides: { ...(option.targetOverrides ?? {}), ...(override ?? {}) },
+          alternativeKey: option.alternativeKey,
+          targetOverrides: override,
         })
         const targetStrings = Object.entries(targets).map(([metric, value]) =>
           metric === 'rpe'

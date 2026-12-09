@@ -333,6 +333,163 @@ test('exercise selection is owner-scoped, snapshot-validated, atomic per request
   )
 })
 
+test('HIIT selections persist per phase, lock at first start, and selected exercise reaches active results only', async () => {
+  const hiitSession = {
+    ...session,
+    blocks: [
+      {
+        type: 'intervals',
+        key: 'hiit',
+        cycles: 1,
+        phases: [
+          {
+            type: 'work',
+            key: 'work',
+            windowSeconds: 30,
+            exercise: {
+              key: 'work-appearance',
+              exerciseKey: 'burpee',
+              targets: { duration: 30 },
+              alternatives: [
+                { key: 'bike-work', exerciseKey: 'air-bike', targetOverrides: { duration: 35 } },
+              ],
+            },
+          },
+          {
+            type: 'rest',
+            key: 'active-rest',
+            windowSeconds: 40,
+            exercise: {
+              key: 'active-rest-appearance',
+              exerciseKey: 'walk',
+              targets: { duration: 40 },
+              alternatives: [
+                { key: 'bike-rest', exerciseKey: 'air-bike', targetOverrides: { duration: 25 } },
+              ],
+            },
+          },
+          { type: 'rest', key: 'passive-rest', windowSeconds: 15 },
+        ],
+      },
+    ],
+  }
+  const { rows, service } = createHarness({
+    plannedSession: hiitSession,
+    exerciseCategories: { burpee: 'cardio', 'air-bike': 'cardio', walk: 'cardio' },
+  })
+  const opened = await service.start(userId, request)
+  await assert.rejects(
+    service.transitionInterval(userId, opened.execution.id, {
+      blockKey: 'hiit',
+      cycleIndex: 1,
+      phaseKey: 'work',
+      action: 'start',
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+  const selections = [
+    { plannedExerciseKey: 'work-appearance', exerciseKey: 'air-bike' },
+    { plannedExerciseKey: 'active-rest-appearance', exerciseKey: 'air-bike' },
+  ]
+  await assert.rejects(
+    service.updateExerciseSelections(userId, opened.execution.id, {
+      blockKey: 'hiit',
+      selections: selections.slice(0, 1),
+    }),
+    WorkoutExecutionResultInvalidError,
+  )
+  await assert.rejects(
+    service.updateExerciseSelections(userId, opened.execution.id, {
+      blockKey: 'hiit',
+      selections: [{ plannedExerciseKey: 'work-appearance', exerciseKey: 'unknown-exercise' }],
+    }),
+    WorkoutExecutionResultInvalidError,
+  )
+  const confirmed = await service.updateExerciseSelections(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    selections,
+  })
+  assert.deepEqual(
+    confirmed.exerciseSelections.map(({ plannedExerciseKey, exerciseKey }) => [
+      plannedExerciseKey,
+      exerciseKey,
+    ]),
+    [
+      ['active-rest-appearance', 'air-bike'],
+      ['work-appearance', 'air-bike'],
+    ],
+  )
+  assert.equal(rows[0].snapshot.session.blocks[0].phases[0].windowSeconds, 30)
+
+  const start = await service.transitionInterval(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    cycleIndex: 1,
+    phaseKey: 'work',
+    action: 'start',
+  })
+  assert.equal(start.execution.activeTimer.kind, 'intervalWork')
+  await assert.rejects(
+    service.updateExerciseSelections(userId, opened.execution.id, {
+      blockKey: 'hiit',
+      selections: [
+        { plannedExerciseKey: 'work-appearance', exerciseKey: 'burpee' },
+        { plannedExerciseKey: 'active-rest-appearance', exerciseKey: 'walk' },
+      ],
+    }),
+    WorkoutExecutionResultConflictError,
+  )
+
+  rows[0].activeTimer.startedAt = '2026-11-16T09:59:30.000Z'
+  await service.transitionInterval(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    cycleIndex: 1,
+    phaseKey: 'work',
+    action: 'advance',
+  })
+  rows[0].activeTimer.startedAt = '2026-11-16T09:59:20.000Z'
+  await service.transitionInterval(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    cycleIndex: 1,
+    phaseKey: 'active-rest',
+    action: 'advance',
+  })
+  rows[0].activeTimer.startedAt = '2026-11-16T09:59:45.000Z'
+  await service.transitionInterval(userId, opened.execution.id, {
+    blockKey: 'hiit',
+    cycleIndex: 1,
+    phaseKey: 'passive-rest',
+    action: 'advance',
+  })
+
+  assert.deepEqual(
+    rows[0].results.map(({ phaseKey, status, actualExerciseKey, activeSeconds }) => ({
+      phaseKey,
+      status,
+      actualExerciseKey,
+      activeSeconds,
+    })),
+    [
+      { phaseKey: 'work', status: 'completed', actualExerciseKey: 'air-bike', activeSeconds: 30 },
+      { phaseKey: 'active-rest', status: 'performed', actualExerciseKey: 'air-bike', activeSeconds: 40 },
+    ],
+  )
+  const activeRestResult = rows[0].results.find(({ phaseKey }) => phaseKey === 'active-rest')
+  const activeRestMetrics = await service.recordResultMetrics(
+    userId,
+    opened.execution.id,
+    activeRestResult.id,
+    {
+      actualMetrics: { rpe: 2 },
+    },
+  )
+  assert.deepEqual(activeRestMetrics.result.actualMetrics, { rpe: 2 })
+  assert.equal(activeRestMetrics.result.actualExerciseKey, 'air-bike')
+  assert.equal(
+    rows[0].results.some(({ phaseKey }) => phaseKey === 'passive-rest'),
+    false,
+  )
+})
+
 test('selected strength exercise is captured by each timer and historical results do not change', async () => {
   const twoSets = {
     ...session,
