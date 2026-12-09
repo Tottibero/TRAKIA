@@ -6,6 +6,8 @@
 
 [HC-09-06](tasks/HC-09/HC-09-06.md) está completada: selección HIIT persistida, RPE opcional en descanso activo y multimedia compartida de solo lectura durante la ejecución para HIIT, fuerza, superseries, circuitos y AMRAP. `pnpm check`, integración en `trakia_test`, suite web 30/30 y auditoría arquitectónica independiente satisfactorios; el propietario confirma la prueba manual y acepta el cierre local.
 
+[HC-09-07](tasks/HC-09/HC-09-07.md) está completada: contracts (137), API (128), frontend (30 archivos), integración `trakia_test` (33), `pnpm check`, build, `pnpm format:check` y `git diff --check` pasan; la auditoría arquitectónica concluye «sin impacto arquitectónico». El propietario acepta funcional y visualmente HC-09 tras las pruebas manuales realizadas durante sus tareas y las limitaciones no bloqueantes registradas. Cierre local autorizado y documentado; rama sin publicar ni integrar.
+
 ## HC-08 — Flexibilidad de planificación semanal
 
 La planificación deportiva se organiza por semanas naturales y los días asignados son flexibles. [HC-08-01](tasks/HC-08/HC-08-01.md) está completada: reprogramación individual de una sesión pendiente dentro de su semana; pruebas locales e integración en `trakia_test` satisfactorias, auditoría arquitectónica sin hallazgos y smoke manual de jueves a domingo aceptado por el propietario. El modelo no garantiza una sola planificación por semana; el cambio protege frente a entradas de otros planes en el destino.
