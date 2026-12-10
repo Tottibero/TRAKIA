@@ -1,0 +1,193 @@
+{
+  "format": "trakia.training-plan",
+  "version": 1,
+  "exercises": [
+    {
+      "key": "barbell-squat",
+      "name": "Barbell squat",
+      "description": "Controlled squat with a barbell.",
+      "category": "strength",
+      "supportedMetrics": ["reps", "weight", "rpe"],
+      "externalReferences": [
+        { "provider": "wger", "externalId": 123 },
+        { "provider": "youtube", "videoUrl": "https://youtu.be/AbCdEf12345" }
+      ]
+    },
+    {
+      "key": "goblet-squat",
+      "name": "Goblet squat",
+      "category": "strength",
+      "supportedMetrics": ["reps", "weight", "rpe"]
+    },
+    {
+      "key": "reverse-lunge",
+      "name": "Reverse lunge",
+      "category": "strength",
+      "supportedMetrics": ["reps", "weight", "rpe"]
+    },
+    {
+      "key": "dumbbell-row",
+      "name": "Dumbbell row",
+      "category": "strength",
+      "supportedMetrics": ["reps", "weight", "rpe"]
+    },
+    {
+      "key": "push-up",
+      "name": "Push-up",
+      "category": "strength",
+      "supportedMetrics": ["reps", "rpe"]
+    },
+    {
+      "key": "stationary-bike",
+      "name": "Stationary bike",
+      "category": "cardio",
+      "supportedMetrics": ["duration", "distance", "calories", "rpe"]
+    },
+    {
+      "key": "easy-run",
+      "name": "Easy run",
+      "category": "cardio",
+      "supportedMetrics": ["duration", "distance", "calories", "rpe"]
+    },
+    {
+      "key": "jump-rope",
+      "name": "Jump rope",
+      "category": "functional",
+      "supportedMetrics": ["duration", "reps", "rpe"]
+    }
+  ],
+  "plan": {
+    "key": "base-conditioning-week",
+    "name": "Base conditioning week",
+    "description": "An example containing every supported block shape.",
+    "startDate": "2026-12-14",
+    "endDate": "2026-12-20",
+    "days": [
+      {
+        "type": "session",
+        "key": "monday-strength",
+        "date": "2026-12-14",
+        "blocks": [
+          {
+            "type": "sets",
+            "key": "squat-sets",
+            "restBetweenSetsSeconds": 120,
+            "restAfterSeconds": 180,
+            "exercises": [
+              {
+                "key": "back-squat",
+                "exerciseKey": "barbell-squat",
+                "sets": 3,
+                "targets": { "reps": 8, "weight": 60, "rpe": 7 },
+                "alternatives": [
+                  {
+                    "key": "goblet-option",
+                    "exerciseKey": "goblet-squat",
+                    "targetOverrides": { "weight": 24 }
+                  },
+                  {
+                    "key": "lunge-option",
+                    "exerciseKey": "reverse-lunge",
+                    "targetOverrides": { "weight": null, "reps": 10 }
+                  }
+                ],
+                "overridesBySet": [
+                  { "index": 3, "targetOverrides": { "reps": 6, "weight": 65 } }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "circuit",
+            "key": "upper-body-rounds",
+            "mode": "rounds",
+            "rounds": 3,
+            "restBetweenRoundsSeconds": 90,
+            "exercises": [
+              {
+                "key": "row-appearance",
+                "exerciseKey": "dumbbell-row",
+                "targets": { "reps": 10, "weight": 18 },
+                "alternatives": [
+                  { "key": "push-up-option", "exerciseKey": "push-up", "targetOverrides": { "weight": null } }
+                ],
+                "overridesByRound": [
+                  { "index": 2, "targetOverrides": { "reps": 12 } }
+                ]
+              },
+              {
+                "key": "push-up-appearance",
+                "exerciseKey": "push-up",
+                "targets": { "reps": 12 }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "session",
+        "key": "wednesday-conditioning",
+        "date": "2026-12-16",
+        "blocks": [
+          {
+            "type": "circuit",
+            "key": "amrap-circuit",
+            "mode": "amrap",
+            "maxDurationSeconds": 600,
+            "exercises": [
+              {
+                "key": "bike-amrap",
+                "exerciseKey": "stationary-bike",
+                "targets": { "duration": 45, "distance": 250 },
+                "alternatives": [
+                  {
+                    "key": "run-amrap-option",
+                    "exerciseKey": "easy-run",
+                    "targetOverrides": { "duration": 60, "distance": 150 }
+                  }
+                ]
+              },
+              {
+                "key": "rope-amrap",
+                "exerciseKey": "jump-rope",
+                "targets": { "duration": 30, "reps": 40 }
+              }
+            ]
+          },
+          {
+            "type": "intervals",
+            "key": "bike-intervals",
+            "cycles": 4,
+            "phases": [
+              {
+                "type": "work",
+                "key": "hard-effort",
+                "windowSeconds": 40,
+                "exercise": {
+                  "key": "hard-bike",
+                  "exerciseKey": "stationary-bike",
+                  "targets": { "distance": 300, "rpe": 8 },
+                  "alternatives": [
+                    { "key": "run-work-option", "exerciseKey": "easy-run", "targetOverrides": { "distance": 200 } }
+                  ]
+                }
+              },
+              {
+                "type": "rest",
+                "key": "active-recovery",
+                "windowSeconds": 30,
+                "exercise": {
+                  "key": "easy-pedal",
+                  "exerciseKey": "stationary-bike",
+                  "targets": { "duration": 30, "rpe": 3 }
+                }
+              },
+              { "type": "rest", "key": "passive-recovery", "windowSeconds": 20 }
+            ]
+          }
+        ]
+      },
+      { "type": "rest", "key": "sunday-rest", "date": "2026-12-20" }
+    ]
+  }
+}
