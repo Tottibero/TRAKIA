@@ -7,11 +7,7 @@
       "name": "Barbell squat",
       "description": "Controlled squat with a barbell.",
       "category": "strength",
-      "supportedMetrics": ["reps", "weight", "rpe"],
-      "externalReferences": [
-        { "provider": "wger", "externalId": 123 },
-        { "provider": "youtube", "videoUrl": "https://youtu.be/AbCdEf12345" }
-      ]
+      "supportedMetrics": ["reps", "weight", "rpe"]
     },
     {
       "key": "goblet-squat",
@@ -20,14 +16,14 @@
       "supportedMetrics": ["reps", "weight", "rpe"]
     },
     {
-      "key": "reverse-lunge",
-      "name": "Reverse lunge",
+      "key": "dumbbell-row",
+      "name": "Dumbbell row",
       "category": "strength",
       "supportedMetrics": ["reps", "weight", "rpe"]
     },
     {
-      "key": "dumbbell-row",
-      "name": "Dumbbell row",
+      "key": "seated-cable-row",
+      "name": "Seated cable row",
       "category": "strength",
       "supportedMetrics": ["reps", "weight", "rpe"]
     },
@@ -44,10 +40,10 @@
       "supportedMetrics": ["duration", "distance", "calories", "rpe"]
     },
     {
-      "key": "easy-run",
-      "name": "Easy run",
+      "key": "air-bike",
+      "name": "Air bike",
       "category": "cardio",
-      "supportedMetrics": ["duration", "distance", "calories", "rpe"]
+      "supportedMetrics": ["duration", "calories", "rpe"]
     },
     {
       "key": "jump-rope",
@@ -84,15 +80,10 @@
                     "key": "goblet-option",
                     "exerciseKey": "goblet-squat",
                     "targetOverrides": { "weight": 24 }
-                  },
-                  {
-                    "key": "lunge-option",
-                    "exerciseKey": "reverse-lunge",
-                    "targetOverrides": { "weight": null, "reps": 10 }
                   }
                 ],
                 "overridesBySet": [
-                  { "index": 3, "targetOverrides": { "reps": 6, "weight": 65 } }
+                  { "index": 3, "targetOverrides": { "reps": 6 } }
                 ]
               }
             ]
@@ -109,7 +100,11 @@
                 "exerciseKey": "dumbbell-row",
                 "targets": { "reps": 10, "weight": 18 },
                 "alternatives": [
-                  { "key": "push-up-option", "exerciseKey": "push-up", "targetOverrides": { "weight": null } }
+                  {
+                    "key": "cable-row-option",
+                    "exerciseKey": "seated-cable-row",
+                    "targetOverrides": { "weight": 25 }
+                  }
                 ],
                 "overridesByRound": [
                   { "index": 2, "targetOverrides": { "reps": 12 } }
@@ -138,12 +133,11 @@
               {
                 "key": "bike-amrap",
                 "exerciseKey": "stationary-bike",
-                "targets": { "duration": 45, "distance": 250 },
+                "targets": { "duration": 45 },
                 "alternatives": [
                   {
-                    "key": "run-amrap-option",
-                    "exerciseKey": "easy-run",
-                    "targetOverrides": { "duration": 60, "distance": 150 }
+                    "key": "air-bike-amrap-option",
+                    "exerciseKey": "air-bike"
                   }
                 ]
               },
@@ -166,9 +160,9 @@
                 "exercise": {
                   "key": "hard-bike",
                   "exerciseKey": "stationary-bike",
-                  "targets": { "distance": 300, "rpe": 8 },
+                  "targets": { "duration": 40, "rpe": 8 },
                   "alternatives": [
-                    { "key": "run-work-option", "exerciseKey": "easy-run", "targetOverrides": { "distance": 200 } }
+                    { "key": "air-bike-work-option", "exerciseKey": "air-bike" }
                   ]
                 }
               },

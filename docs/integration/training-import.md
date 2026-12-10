@@ -27,12 +27,12 @@ Todos los objetos son estrictos: no se aceptan propiedades que no se describen e
 
 Las claves son sensibles a mayúsculas y no se deduplican por nombre. Los UUID internos de TRAKIA no forman parte del formato.
 
-Las referencias externas son metadatos de proveedores y no sustituyen `exerciseKey`:
+Las referencias externas son metadatos de proveedores y no sustituyen `exerciseKey`. **Nunca inventes identificadores wger ni URL de YouTube.** Incluye una referencia solo cuando puedas verificar que existe y corresponde al ejercicio. Si no puedes verificarla, omite `externalReferences` o la referencia no verificada; no uses valores ficticios ni placeholders.
 
 | Proveedor | Forma | Validación |
 | --- | --- | --- |
-| wger | `{"provider":"wger","externalId":123}` | `externalId` entero positivo. Máximo una referencia wger por ejercicio. |
-| YouTube | `{"provider":"youtube","videoUrl":"https://youtu.be/AbCdEf12345"}` | URL reconocida de `youtube.com`, `m.youtube.com`, `youtube-nocookie.com` o `youtu.be`; debe contener un ID de vídeo de 11 caracteres. No se repite el mismo vídeo en un ejercicio. |
+| wger | Objeto con `provider: "wger"` y `externalId`. | `externalId` entero positivo. Máximo una referencia wger por ejercicio. Verifica que el ID resuelva al ejercicio correcto. |
+| YouTube | Objeto con `provider: "youtube"` y `videoUrl`. | URL reconocida de `youtube.com`, `m.youtube.com`, `youtube-nocookie.com` o `youtu.be`; debe contener un ID de vídeo de 11 caracteres. No se repite el mismo vídeo en un ejercicio. Verifica que la URL resuelva a un vídeo pertinente. |
 
 `externalReferences` es opcional; si se incluye, es un array. No se consulta el proveedor al validar el JSON.
 
@@ -152,6 +152,7 @@ La validación de estructura no confirma que la revisión de importación pueda 
 ## Errores que debe evitar un generador
 
 - Emitir otra pareja `format`/`version`, omitir `exercises`/`plan` o agregar propiedades “útiles” no definidas.
+- Inventar un ID wger o construir una URL de YouTube para completar el documento. Omite las referencias que no puedas verificar.
 - Usar UUIDs o nombres de ejercicios como `exerciseKey`; las referencias deben coincidir exactamente con `exercises[].key`.
 - Repetir claves de catálogo, días, bloques, fases o apariciones en el mismo ámbito.
 - Crear fecha inexistente (por ejemplo, `2026-02-30`), fecha fuera del periodo, fin anterior al inicio o descanso junto a una sesión el mismo día.

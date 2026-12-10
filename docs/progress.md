@@ -2,7 +2,7 @@
 
 ## HC-10 — Integración para entrenadores externos
 
-[HC-10-01](tasks/HC-10/HC-10-01.md) está en revisión: guía autocontenida del contrato de importación v1, JSON Schema derivado de Zod y ejemplo completo con modalidades y alternativas. Contracts (137), validación directa del ejemplo y `pnpm check` pasan; no hay cambios funcionales ni contractuales. Sin commit, push ni merge.
+[HC-10-01](tasks/HC-10/HC-10-01.md) está en revisión: guía autocontenida del contrato de importación v1, JSON Schema derivado de Zod y ejemplo completo con modalidades y alternativas. Tras la revisión se eliminaron referencias externas no verificadas y se ajustaron alternativas equivalentes; no se repitieron pruebas ni `pnpm check` por indicación del propietario. Sin cambios funcionales ni contractuales.
 
 ## HC-09 — Enriquecimiento visual de ejercicios
 
