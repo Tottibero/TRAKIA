@@ -1,0 +1,909 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "trakia.training-plan"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "exercises": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "strength",
+              "cardio",
+              "functional",
+              "mobility",
+              "other"
+            ]
+          },
+          "supportedMetrics": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "reps",
+                "weight",
+                "duration",
+                "distance",
+                "rpe",
+                "calories"
+              ]
+            }
+          },
+          "externalReferences": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string",
+                      "const": "wger"
+                    },
+                    "externalId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "externalId"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string",
+                      "const": "youtube"
+                    },
+                    "videoUrl": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "videoUrl"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "category",
+          "supportedMetrics"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "plan": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "startDate": {
+          "type": "string"
+        },
+        "endDate": {
+          "type": "string"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "session"
+                  },
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "date": {
+                    "type": "string"
+                  },
+                  "blocks": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "sets"
+                            },
+                            "key": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "exercises": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                  },
+                                  "exerciseKey": {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                  },
+                                  "targets": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string",
+                                      "enum": [
+                                        "reps",
+                                        "weight",
+                                        "duration",
+                                        "distance",
+                                        "rpe",
+                                        "calories"
+                                      ]
+                                    },
+                                    "additionalProperties": {
+                                      "type": "number",
+                                      "exclusiveMinimum": 0
+                                    }
+                                  },
+                                  "alternatives": {
+                                    "maxItems": 3,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "key": {
+                                          "type": "string",
+                                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                        },
+                                        "exerciseKey": {
+                                          "type": "string",
+                                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                        },
+                                        "targetOverrides": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string",
+                                            "enum": [
+                                              "reps",
+                                              "weight",
+                                              "duration",
+                                              "distance",
+                                              "rpe",
+                                              "calories"
+                                            ]
+                                          },
+                                          "additionalProperties": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "exclusiveMinimum": 0
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "key",
+                                        "exerciseKey"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "sets": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "overridesBySet": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "index": {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "targetOverrides": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string",
+                                            "enum": [
+                                              "reps",
+                                              "weight",
+                                              "duration",
+                                              "distance",
+                                              "rpe",
+                                              "calories"
+                                            ]
+                                          },
+                                          "additionalProperties": {
+                                            "anyOf": [
+                                              {
+                                                "type": "number",
+                                                "exclusiveMinimum": 0
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "index",
+                                        "targetOverrides"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "exerciseKey",
+                                  "sets"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "restBetweenSetsSeconds": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "restAfterSeconds": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "key",
+                            "exercises",
+                            "restBetweenSetsSeconds"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "circuit"
+                                },
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                },
+                                "mode": {
+                                  "type": "string",
+                                  "const": "rounds"
+                                },
+                                "rounds": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "restBetweenRoundsSeconds": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "exercises": {
+                                  "minItems": 1,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "type": "string",
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "exerciseKey": {
+                                        "type": "string",
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "targets": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string",
+                                          "enum": [
+                                            "reps",
+                                            "weight",
+                                            "duration",
+                                            "distance",
+                                            "rpe",
+                                            "calories"
+                                          ]
+                                        },
+                                        "additionalProperties": {
+                                          "type": "number",
+                                          "exclusiveMinimum": 0
+                                        }
+                                      },
+                                      "alternatives": {
+                                        "maxItems": 3,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "type": "string",
+                                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                            },
+                                            "exerciseKey": {
+                                              "type": "string",
+                                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                            },
+                                            "targetOverrides": {
+                                              "type": "object",
+                                              "propertyNames": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "reps",
+                                                  "weight",
+                                                  "duration",
+                                                  "distance",
+                                                  "rpe",
+                                                  "calories"
+                                                ]
+                                              },
+                                              "additionalProperties": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "number",
+                                                    "exclusiveMinimum": 0
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "exerciseKey"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "overridesByRound": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "index": {
+                                              "type": "integer",
+                                              "exclusiveMinimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "targetOverrides": {
+                                              "type": "object",
+                                              "propertyNames": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "reps",
+                                                  "weight",
+                                                  "duration",
+                                                  "distance",
+                                                  "rpe",
+                                                  "calories"
+                                                ]
+                                              },
+                                              "additionalProperties": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "number",
+                                                    "exclusiveMinimum": 0
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "index",
+                                            "targetOverrides"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "exerciseKey"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "key",
+                                "mode",
+                                "rounds",
+                                "exercises"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "circuit"
+                                },
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                },
+                                "mode": {
+                                  "type": "string",
+                                  "const": "amrap"
+                                },
+                                "maxDurationSeconds": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "exercises": {
+                                  "minItems": 1,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "type": "string",
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "exerciseKey": {
+                                        "type": "string",
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "targets": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string",
+                                          "enum": [
+                                            "reps",
+                                            "weight",
+                                            "duration",
+                                            "distance",
+                                            "rpe",
+                                            "calories"
+                                          ]
+                                        },
+                                        "additionalProperties": {
+                                          "type": "number",
+                                          "exclusiveMinimum": 0
+                                        }
+                                      },
+                                      "alternatives": {
+                                        "maxItems": 3,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "type": "string",
+                                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                            },
+                                            "exerciseKey": {
+                                              "type": "string",
+                                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                            },
+                                            "targetOverrides": {
+                                              "type": "object",
+                                              "propertyNames": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "reps",
+                                                  "weight",
+                                                  "duration",
+                                                  "distance",
+                                                  "rpe",
+                                                  "calories"
+                                                ]
+                                              },
+                                              "additionalProperties": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "number",
+                                                    "exclusiveMinimum": 0
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "exerciseKey"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "exerciseKey"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "key",
+                                "mode",
+                                "maxDurationSeconds",
+                                "exercises"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "intervals"
+                            },
+                            "key": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "cycles": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "phases": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "work"
+                                      },
+                                      "key": {
+                                        "type": "string",
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "windowSeconds": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "exercise": {
+                                        "type": "object",
+                                        "properties": {
+                                          "key": {
+                                            "type": "string",
+                                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                          },
+                                          "exerciseKey": {
+                                            "type": "string",
+                                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                          },
+                                          "targets": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string",
+                                              "enum": [
+                                                "reps",
+                                                "weight",
+                                                "duration",
+                                                "distance",
+                                                "rpe",
+                                                "calories"
+                                              ]
+                                            },
+                                            "additionalProperties": {
+                                              "type": "number",
+                                              "exclusiveMinimum": 0
+                                            }
+                                          },
+                                          "alternatives": {
+                                            "maxItems": 3,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "key": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                                },
+                                                "exerciseKey": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                                },
+                                                "targetOverrides": {
+                                                  "type": "object",
+                                                  "propertyNames": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "reps",
+                                                      "weight",
+                                                      "duration",
+                                                      "distance",
+                                                      "rpe",
+                                                      "calories"
+                                                    ]
+                                                  },
+                                                  "additionalProperties": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "number",
+                                                        "exclusiveMinimum": 0
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "key",
+                                                "exerciseKey"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "key",
+                                          "exerciseKey"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "key",
+                                      "windowSeconds",
+                                      "exercise"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "rest"
+                                      },
+                                      "key": {
+                                        "type": "string",
+                                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                      },
+                                      "windowSeconds": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "exercise": {
+                                        "type": "object",
+                                        "properties": {
+                                          "key": {
+                                            "type": "string",
+                                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                          },
+                                          "exerciseKey": {
+                                            "type": "string",
+                                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                          },
+                                          "targets": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string",
+                                              "enum": [
+                                                "reps",
+                                                "weight",
+                                                "duration",
+                                                "distance",
+                                                "rpe",
+                                                "calories"
+                                              ]
+                                            },
+                                            "additionalProperties": {
+                                              "type": "number",
+                                              "exclusiveMinimum": 0
+                                            }
+                                          },
+                                          "alternatives": {
+                                            "maxItems": 3,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "key": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                                },
+                                                "exerciseKey": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                                },
+                                                "targetOverrides": {
+                                                  "type": "object",
+                                                  "propertyNames": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "reps",
+                                                      "weight",
+                                                      "duration",
+                                                      "distance",
+                                                      "rpe",
+                                                      "calories"
+                                                    ]
+                                                  },
+                                                  "additionalProperties": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "number",
+                                                        "exclusiveMinimum": 0
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "key",
+                                                "exerciseKey"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "key",
+                                          "exerciseKey"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "key",
+                                      "windowSeconds"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "key",
+                            "cycles",
+                            "phases"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "key",
+                  "date",
+                  "blocks"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "rest"
+                  },
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "date": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "key",
+                  "date"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "startDate",
+        "endDate",
+        "days"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "exercises",
+    "plan"
+  ],
+  "additionalProperties": false,
+  "$id": "https://trakia.local/schemas/training-import-v1.schema.json",
+  "title": "TRAKIA Training Plan Import v1",
+  "description": "Generated from @trakia/contracts TrainingPlanImportV1Schema. Custom refinements are documented in training-import.md."
+}
