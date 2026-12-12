@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, toRef } from 'vue'
 import { useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import type { WorkoutExecution } from '@trakia/contracts'
 import { useWorkoutExecutionStart } from '../useWorkoutExecutionStart'
+import { invalidateTrainingPlanExecutionQueries } from '../execution-query-invalidation.js'
 import { onlineExecutionRecoveryLocation } from '../online-execution-block-routing'
 import { resolveWorkoutStartAction } from '../planned-session-start.js'
 
@@ -15,6 +17,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'start-error': [message: string] }>()
 const router = useRouter()
+const queryClient = useQueryClient()
 const workoutStart = useWorkoutExecutionStart(
   toRef(props, 'planId'),
   toRef(props, 'sessionId'),
@@ -43,7 +46,10 @@ async function startSession() {
     emit('start-error', workoutStart.errorMessage.value)
     return
   }
-  if (executionLocation.value) await router.push(executionLocation.value)
+  if (executionLocation.value) {
+    await router.push(executionLocation.value)
+    void invalidateTrainingPlanExecutionQueries(queryClient)
+  }
 }
 </script>
 

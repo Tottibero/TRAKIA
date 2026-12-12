@@ -1,4 +1,4 @@
-import type { WorkoutExecution } from '@trakia/contracts'
+import type { WorkoutExecution, WorkoutExecutionOpenResponse } from '@trakia/contracts'
 import { onlineStrengthExecutionLocation } from './online-strength-flow.ts'
 import { onlineCircuitExecutionLocation } from './online-circuit-flow.ts'
 import { onlineIntervalExecutionLocation } from './online-interval-flow.ts'
@@ -70,6 +70,18 @@ export function onlineExecutionRecoveryLocation(
   return block
     ? onlineExecutionBlockLocation(execution, block, requestId, sessionName)
     : { name: 'workout-execution', params: { executionId: execution.id }, query: { sessionName } }
+}
+
+export function openWorkoutExecutionRecoveryLocation(
+  response: WorkoutExecutionOpenResponse,
+  sessionName?: string,
+) {
+  if (response.state !== 'open' && response.state !== 'current_device') return null
+  return onlineExecutionRecoveryLocation(
+    response.execution.execution,
+    response.execution.requestId,
+    sessionName,
+  )
 }
 
 function isBlockComplete(execution: ReadonlyExecution, block: Block): boolean {
