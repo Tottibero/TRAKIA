@@ -52,13 +52,22 @@ export class ExerciseCatalogService {
     @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
-  /** Public catalogue identifiers, without internal IDs or exercise metadata. */
-  async listPublicKeys(): Promise<{ key: string; name: string }[]> {
+  /** Public exercise definitions for every catalog key, without persistence metadata. */
+  async listPublicDefinitions(): Promise<ExerciseDefinition[]> {
     const rows = await this.keys.find({
       relations: { exercise: true },
       order: { key: 'ASC' },
     })
-    return rows.map(({ key, exercise }) => ({ key, name: exercise.name }))
+    return rows.map(({ key, exercise }) =>
+      ExerciseDefinitionSchema.parse({
+        key,
+        name: exercise.name,
+        category: exercise.category,
+        supportedMetrics: exercise.supportedMetrics,
+        ...(exercise.description == null ? {} : { description: exercise.description }),
+        ...(exercise.externalReferences == null ? {} : { externalReferences: exercise.externalReferences }),
+      }),
+    )
   }
 
   async findByKey(key: string, manager?: EntityManager): Promise<ExerciseContract | null> {

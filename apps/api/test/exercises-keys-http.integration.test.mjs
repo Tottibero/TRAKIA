@@ -5,6 +5,7 @@ import { Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { DataSource } from 'typeorm'
+import { ExerciseDefinitionSchema } from '@trakia/contracts'
 import { getDatabaseConfig } from '../dist/config/database-config.js'
 import { AuthModule } from '../dist/modules/auth/auth.module.js'
 import { ExercisesModule } from '../dist/modules/exercises/exercises.module.js'
@@ -25,7 +26,7 @@ let dataSource
 let app
 let schema
 
-test('GET /api/exercises/keys is public and returns only unique sorted key/name pairs', async (context) => {
+test('GET /api/exercises/keys is public and returns complete unique sorted exercise definitions', async (context) => {
   context.after(async () => {
     if (app) await app.close()
     if (dataSource?.isInitialized) await dataSource.destroy()
@@ -73,33 +74,55 @@ test('GET /api/exercises/keys is public and returns only unique sorted key/name 
     assert.deepEqual(await response.json(), [])
   })
 
-  await context.test('keys are sorted, unique, and expose no other fields', async () => {
-    const zeta = await catalog.createFromDefinition({
-      key: 'zeta-squat',
-      name: 'Sentadilla',
-      category: 'strength',
-      supportedMetrics: ['reps', 'weight'],
-    })
-    await catalog.assignKey(zeta.exercise.id, 'beta-squat')
-    await catalog.createFromDefinition({
-      key: 'alpha-squat',
-      name: 'Sentadilla frontal',
-      category: 'strength',
-      supportedMetrics: ['reps', 'weight'],
-    })
+  await context.test(
+    'definitions are sorted, unique, schema-valid, and expose no persistence fields',
+    async () => {
+      const zeta = await catalog.createFromDefinition({
+        key: 'zeta-squat',
+        name: 'Sentadilla',
+        category: 'strength',
+        supportedMetrics: ['reps', 'weight'],
+      })
+      await catalog.assignKey(zeta.exercise.id, 'beta-squat')
+      await catalog.createFromDefinition({
+        key: 'alpha-squat',
+        name: 'Sentadilla frontal',
+        description: 'Sentadilla con barra y pausa.',
+        category: 'strength',
+        supportedMetrics: ['reps', 'weight', 'rpe'],
+        externalReferences: [{ provider: 'wger', externalId: 73 }],
+      })
 
-    const response = await fetch(endpoint)
-    assert.equal(response.status, 200)
-    const result = await response.json()
-    assert.deepEqual(result, [
-      { key: 'alpha-squat', name: 'Sentadilla frontal' },
-      { key: 'beta-squat', name: 'Sentadilla' },
-      { key: 'zeta-squat', name: 'Sentadilla' },
-    ])
-    assert.deepEqual(
-      [...new Set(result.map(({ key }) => key))],
-      result.map(({ key }) => key),
-    )
-    assert.ok(result.every((item) => Object.keys(item).sort().join(',') === 'key,name'))
-  })
+      const response = await fetch(endpoint)
+      assert.equal(response.status, 200)
+      const result = await response.json()
+      assert.deepEqual(result, [
+        {
+          key: 'alpha-squat',
+          name: 'Sentadilla frontal',
+          category: 'strength',
+          supportedMetrics: ['reps', 'weight', 'rpe'],
+          description: 'Sentadilla con barra y pausa.',
+          externalReferences: [{ provider: 'wger', externalId: 73 }],
+        },
+        { key: 'beta-squat', name: 'Sentadilla', category: 'strength', supportedMetrics: ['reps', 'weight'] },
+        { key: 'zeta-squat', name: 'Sentadilla', category: 'strength', supportedMetrics: ['reps', 'weight'] },
+      ])
+      for (const definition of result)
+        assert.equal(ExerciseDefinitionSchema.safeParse(definition).success, true)
+      assert.deepEqual(
+        [...new Set(result.map(({ key }) => key))],
+        result.map(({ key }) => key),
+      )
+      assert.deepEqual(Object.keys(result[0]).sort(), [
+        'category',
+        'description',
+        'externalReferences',
+        'key',
+        'name',
+        'supportedMetrics',
+      ])
+      assert.deepEqual(Object.keys(result[1]).sort(), ['category', 'key', 'name', 'supportedMetrics'])
+    },
+  )
 })

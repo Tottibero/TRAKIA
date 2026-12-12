@@ -14,7 +14,7 @@ export class ExercisesController {
   @Get('keys')
   @Public()
   async getKeys() {
-    return this.catalog.listPublicKeys()
+    return this.catalog.listPublicDefinitions()
   }
 
   @Get(':exerciseKey/enrichment')

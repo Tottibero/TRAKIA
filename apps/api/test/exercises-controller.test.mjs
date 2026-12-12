@@ -12,7 +12,7 @@ const response = {
 test('exercises endpoint resolves enrichment by the catalog exercise key', async () => {
   const calls = []
   const controller = new ExercisesController(
-    { listPublicKeys: async () => [] },
+    { listPublicDefinitions: async () => [] },
     {
       findByCatalogKey: async (key) => {
         calls.push(key)
@@ -26,20 +26,27 @@ test('exercises endpoint resolves enrichment by the catalog exercise key', async
 
 test('exercises endpoint validates keys and returns not found for absent catalog exercises', async () => {
   const controller = new ExercisesController(
-    { listPublicKeys: async () => [] },
+    { listPublicDefinitions: async () => [] },
     { findByCatalogKey: async () => null },
   )
   await assert.rejects(controller.getEnrichment({ exerciseKey: '../73' }), { status: 400 })
   await assert.rejects(controller.getEnrichment({ exerciseKey: 'unknown' }), { status: 404 })
 })
 
-test('public exercise keys route delegates to the catalog service and is marked public', async () => {
-  const keys = [{ key: 'bench-press', name: 'Press banca' }]
+test('public exercise catalog route delegates to the catalog service and is marked public', async () => {
+  const definitions = [
+    {
+      key: 'bench-press',
+      name: 'Press banca',
+      category: 'strength',
+      supportedMetrics: ['reps', 'weight'],
+    },
+  ]
   const controller = new ExercisesController(
-    { listPublicKeys: async () => keys },
+    { listPublicDefinitions: async () => definitions },
     { findByCatalogKey: async () => null },
   )
 
-  assert.deepEqual(await controller.getKeys(), keys)
+  assert.deepEqual(await controller.getKeys(), definitions)
   assert.equal(Reflect.getMetadata(IS_PUBLIC, ExercisesController.prototype.getKeys), true)
 })

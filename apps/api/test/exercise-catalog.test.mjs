@@ -76,29 +76,56 @@ test('creates a catalog exercise with its own UUID and exact key', async () => {
   assert.deepEqual(await service.findByKey(definition.key), result.exercise)
 })
 
-test('lists stable catalog keys in order with only their key and exercise name', async () => {
+test('lists complete stable definitions for every catalog key without persistence metadata', async () => {
   const { service } = createCatalogService()
-  const zeta = await service.createFromDefinition({ ...definition, key: 'zeta-squat', name: 'Sentadilla' })
+  const zeta = await service.createFromDefinition({
+    key: 'zeta-squat',
+    name: 'Sentadilla',
+    category: 'strength',
+    supportedMetrics: ['reps', 'weight'],
+  })
   await service.assignKey(zeta.exercise.id, 'beta-squat')
-  await service.createFromDefinition({ ...definition, key: 'alpha-squat', name: 'Sentadilla frontal' })
+  await service.createFromDefinition({
+    key: 'alpha-squat',
+    name: 'Sentadilla frontal',
+    description: 'Sentadilla con barra y pausa.',
+    category: 'strength',
+    supportedMetrics: ['reps', 'weight', 'rpe'],
+    externalReferences: [{ provider: 'wger', externalId: 73 }],
+  })
 
-  const result = await service.listPublicKeys()
+  const result = await service.listPublicDefinitions()
 
   assert.deepEqual(result, [
-    { key: 'alpha-squat', name: 'Sentadilla frontal' },
-    { key: 'beta-squat', name: 'Sentadilla' },
-    { key: 'zeta-squat', name: 'Sentadilla' },
+    {
+      key: 'alpha-squat',
+      name: 'Sentadilla frontal',
+      description: 'Sentadilla con barra y pausa.',
+      category: 'strength',
+      supportedMetrics: ['reps', 'weight', 'rpe'],
+      externalReferences: [{ provider: 'wger', externalId: 73 }],
+    },
+    { key: 'beta-squat', name: 'Sentadilla', category: 'strength', supportedMetrics: ['reps', 'weight'] },
+    { key: 'zeta-squat', name: 'Sentadilla', category: 'strength', supportedMetrics: ['reps', 'weight'] },
   ])
   assert.deepEqual(
     [...new Set(result.map(({ key }) => key))],
     result.map(({ key }) => key),
   )
-  assert.deepEqual(Object.keys(result[0]), ['key', 'name'])
+  assert.deepEqual(Object.keys(result[0]), [
+    'key',
+    'name',
+    'description',
+    'category',
+    'supportedMetrics',
+    'externalReferences',
+  ])
+  assert.deepEqual(Object.keys(result[1]), ['key', 'name', 'category', 'supportedMetrics'])
 })
 
 test('lists an empty catalog as an empty array', async () => {
   const { service } = createCatalogService()
-  assert.deepEqual(await service.listPublicKeys(), [])
+  assert.deepEqual(await service.listPublicDefinitions(), [])
 })
 
 test('returns the existing definition without rewriting it when semantically equal', async () => {
