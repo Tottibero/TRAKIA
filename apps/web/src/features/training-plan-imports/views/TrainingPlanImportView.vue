@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { ImportValidationIssue, TrainingPlanImportReviewResponse } from '@trakia/contracts'
 import { useAuth } from '@/features/auth'
 import AppPageShell from '@/shared/components/AppPageShell.vue'
 import { trainingPlanHomeLocation } from '../../training-plan-calendar'
 import { useTrainingPlanImport } from '../useTrainingPlanImport'
+import { getPublicExerciseCatalog } from '../api/exerciseCatalog'
+import { downloadExerciseCatalog } from '../exercise-catalog-export'
 
 const importer = useTrainingPlanImport()
 const auth = useAuth()
+const exerciseCatalogExportState = ref<'idle' | 'downloading' | 'success' | 'error'>('idle')
+const exerciseCatalogExportMessage = ref('')
 const {
   canConfirm,
   canRetryConfirmation,
@@ -155,6 +159,22 @@ function formatDate(value?: string): string {
   return new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
+async function exportExerciseCatalog() {
+  if (exerciseCatalogExportState.value === 'downloading') return
+  exerciseCatalogExportState.value = 'downloading'
+  exerciseCatalogExportMessage.value = 'Consultando el catálogo de ejercicios…'
+  try {
+    const exercises = await getPublicExerciseCatalog()
+    downloadExerciseCatalog(exercises)
+    exerciseCatalogExportState.value = 'success'
+    exerciseCatalogExportMessage.value = `Descarga iniciada: exercise-catalog.json (${exercises.length} ejercicios).`
+  } catch {
+    exerciseCatalogExportState.value = 'error'
+    exerciseCatalogExportMessage.value =
+      'No se pudo descargar el catálogo. Comprueba tu conexión e inténtalo de nuevo.'
+  }
+}
+
 function planDayLabel(
   day: NonNullable<TrainingPlanImportReviewResponse['proposal']>['days'][number],
 ): string {
@@ -195,9 +215,42 @@ function planDayLabel(
           </ol>
 
           <section class="import-section" aria-labelledby="file-heading">
-            <div class="section-heading">
-              <h2 id="file-heading">Archivo del plan</h2>
-              <p>El JSON se valida en este dispositivo y en el servidor.</p>
+            <div class="section-heading section-heading--file">
+              <div class="section-heading__copy">
+                <h2 id="file-heading">Archivo del plan</h2>
+                <p>El JSON se valida en este dispositivo y en el servidor.</p>
+              </div>
+              <div class="exercise-catalog-export">
+                <button
+                  class="button-secondary exercise-catalog-export__button"
+                  type="button"
+                  :disabled="exerciseCatalogExportState === 'downloading'"
+                  :aria-busy="exerciseCatalogExportState === 'downloading'"
+                  @click="exportExerciseCatalog"
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    focusable="false"
+                  >
+                    <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" />
+                  </svg>
+                  {{ exerciseCatalogExportState === 'downloading' ? 'Descargando…' : 'Exportar ejercicios' }}
+                </button>
+                <p
+                  v-if="exerciseCatalogExportMessage"
+                  class="exercise-catalog-export__message"
+                  :class="`is-${exerciseCatalogExportState}`"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  {{ exerciseCatalogExportMessage }}
+                </p>
+              </div>
             </div>
 
             <label class="import-file-picker" for="training-plan-file">
@@ -521,6 +574,55 @@ h1 {
   color: var(--trakia-muted);
   font-size: 0.875rem;
   line-height: 1.55;
+}
+
+.section-heading--file {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.section-heading__copy {
+  min-width: 0;
+}
+
+.section-heading__copy p {
+  margin-bottom: 0;
+}
+
+.exercise-catalog-export {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.exercise-catalog-export__button {
+  width: auto;
+  min-height: 2.75rem;
+  margin-top: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.exercise-catalog-export__button svg {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  margin-inline-end: 0.5rem;
+}
+
+.exercise-catalog-export__message {
+  margin: 0.625rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.exercise-catalog-export__message.is-success {
+  color: var(--trakia-success);
+}
+
+.exercise-catalog-export__message.is-error {
+  color: var(--trakia-danger);
 }
 
 .import-file-input {
@@ -893,6 +995,24 @@ h1 {
   .import-steps li > span:last-child {
     max-width: 100%;
     overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 47.999rem) {
+  .section-heading--file {
+    display: block;
+  }
+
+  .section-heading__copy p {
+    margin-bottom: 1rem;
+  }
+
+  .exercise-catalog-export {
+    width: 100%;
+  }
+
+  .exercise-catalog-export__button {
+    width: auto;
   }
 }
 
