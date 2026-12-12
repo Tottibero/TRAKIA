@@ -1,5 +1,9 @@
 # Progreso
 
+## HC-11 — Recuperación de sesiones
+
+[HC-11-01](tasks/HC-11/HC-11-01.md) sigue en revisión: `pnpm test:integration` pasa 33/33 en `trakia_test` tras alinear las credenciales de `pg.Pool` con `getDatabaseConfig`; smoke HTTP y auditoría arquitectónica pasan. El smoke manual Android queda pendiente para después del despliegue; el payload/build originales siguen sin confirmarse. Se conserva documentada la relación histórica del registro de idempotencia con las sesiones retiradas; no se modificó producción.
+
 ## HC-10 — Integración para entrenadores externos
 
 [HC-10-01](tasks/HC-10/HC-10-01.md) está completada y aprobada: guía autocontenida del contrato de importación v1, JSON Schema derivado de Zod y ejemplo con modalidades y alternativas deportivamente equivalentes, sin referencias externas no verificadas. Las verificaciones previas están documentadas; no se repitieron al cierre por indicación del propietario. Cierre local autorizado; PR hacia `main` preparada para integración. Sin cambios funcionales ni contractuales.

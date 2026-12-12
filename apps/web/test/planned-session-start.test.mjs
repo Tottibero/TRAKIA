@@ -25,6 +25,17 @@ test('planned sessions can only start on their Europe/Madrid civil date', () => 
   assert.equal(isPlannedDateToday(undefined, today), true)
 })
 
+test('start navigates before invalidating plan queries to avoid refetching detail during route teardown', () => {
+  assert.match(
+    startActionView,
+    /await router\.push\(executionLocation\.value\)[\s\S]*void invalidateTrainingPlanExecutionQueries\(queryClient\)/,
+  )
+  assert.doesNotMatch(
+    startActionView,
+    /invalidateTrainingPlanExecutionQueries\(queryClient\)[\s\S]*await router\.push/,
+  )
+})
+
 test('pending yesterday and tomorrow hide start; pending today shows it', () => {
   const today = '2026-11-19'
   const state = 'idle'

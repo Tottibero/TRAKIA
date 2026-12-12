@@ -5,6 +5,7 @@ import {
   createOnlineStrengthFlow,
   onlineStrengthExecutionLocation,
 } from '../src/features/workout-execution/online-strength-flow.ts'
+import { openWorkoutExecutionRecoveryLocation } from '../src/features/workout-execution/online-execution-block-routing.ts'
 import { invalidateTrainingPlanExecutionQueries } from '../src/features/workout-execution/execution-query-invalidation.js'
 
 const executionId = '8a089345-b128-416f-acd5-0db55542ec4b'
@@ -575,6 +576,21 @@ test('recovery loads the first planned strength exercise and supported metrics f
     ['reps', 'weightKg', 'rpe'],
   )
   assert.equal(flow.canStart.value, true)
+})
+
+test('open execution recovery routes to the persisted block and carries its requestId without starting again', () => {
+  const location = openWorkoutExecutionRecoveryLocation(
+    { state: 'open', execution: { requestId, execution: execution() } },
+    'Semana de fuerza',
+  )
+
+  assert.deepEqual(location, {
+    name: 'workout-execution',
+    params: { executionId },
+    query: { flow: 'online-strength', requestId, blockKey: 'bench-block', sessionName: 'Semana de fuerza' },
+  })
+  assert.equal(openWorkoutExecutionRecoveryLocation({ state: 'none', execution: null }), null)
+  assert.equal(openWorkoutExecutionRecoveryLocation({ state: 'other_device', execution: null }), null)
 })
 
 test('start waits for server confirmation and restores elapsed time from its timestamp', async () => {

@@ -6,6 +6,13 @@ export const trainingPlanQueryKeys = {
   session: (planId, sessionId) => ['training-plans', 'session', planId, sessionId],
 }
 
+export const trainingPlanSessionQueryPolicy = {
+  retry: false,
+  retryOnMount: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+}
+
 export function invalidateTrainingPlanQueries(queryClient) {
   return queryClient.invalidateQueries({ queryKey: trainingPlanQueryKeys.all })
 }

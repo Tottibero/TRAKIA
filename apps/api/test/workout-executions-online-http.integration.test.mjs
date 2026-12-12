@@ -59,7 +59,7 @@ function mondayOfCivilWeek(value) {
   return addCivilDays(value, weekday === 0 ? -6 : 1 - weekday)
 }
 
-test('authenticated workout execution HTTP flow confirms one-set closure, two-set rest, and account isolation', async () => {
+test('authenticated session detail starts, navigates to, and recovers one execution without duplication', async () => {
   const integrationUrl = getIntegrationDatabaseUrl()
   assert.equal(decodeURIComponent(integrationUrl.pathname.slice(1)), 'trakia_test')
   const env = getIntegrationProcessEnvironment()
@@ -320,6 +320,15 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
 
     assert.equal((await fetch(`${url}/workouts/executions/open`)).status, 401)
     assert.equal((await fetch(`${url}/exercises/${foreignKey}/enrichment`)).status, 401)
+    const plannedDetailResponse = await fetch(
+      `${url}/training-plans/${plan.id}/sessions/${sessionIds.monday}`,
+      { headers: { cookie } },
+    )
+    assert.equal(plannedDetailResponse.status, 200)
+    const plannedDetail = await plannedDetailResponse.json()
+    assert.equal(plannedDetail.session.id, sessionIds.monday)
+    assert.equal(plannedDetail.session.execution, null)
+    assert.ok(plannedDetail.session.blocks.length > 0)
     const noReferenceEnrichment = await fetch(`${url}/exercises/${foreignKey}/enrichment`, {
       headers: { cookie },
     })
@@ -360,6 +369,9 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
     const preparedRecovery = await fetch(`${url}/workouts/executions/open`, { headers: { cookie } })
     assert.equal(preparedRecovery.status, 200)
     const preparedRecoveryBody = await preparedRecovery.json()
+    assert.equal(preparedRecoveryBody.state, 'open')
+    assert.equal(preparedRecoveryBody.execution.requestId, request.requestId)
+    assert.equal(preparedRecoveryBody.execution.execution.id, started.execution.id)
     assert.equal(preparedRecoveryBody.execution.execution.workStartedAt, null)
     assert.equal(preparedRecoveryBody.execution.execution.activeTimer, undefined)
 
@@ -590,6 +602,7 @@ test('authenticated workout execution HTTP flow confirms one-set closure, two-se
     responseBodies.push({ status: recoveredResponse.status, body: recovered })
     assert.equal(recovered.state, 'open')
     assert.equal(recovered.execution.execution.id, started.execution.id)
+    assert.equal(recovered.execution.requestId, request.requestId)
     assert.deepEqual(recovered.execution.execution.results, [savedResult])
     const otherAccount = await fetch(`${url}/workouts/executions/open`, { headers: { cookie: otherCookie } })
     assert.deepEqual(await otherAccount.json(), { state: 'none', execution: null })

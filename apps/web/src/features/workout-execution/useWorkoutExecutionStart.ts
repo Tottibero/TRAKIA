@@ -1,9 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, readonly, shallowRef, watch, type Ref } from 'vue'
-import { useQueryClient } from '@tanstack/vue-query'
 import type { WorkoutExecution, WorkoutExecutionStartRequest } from '@trakia/contracts'
 import { ApiError, ApiNetworkError } from '@/shared/api/http'
 import { getOpenWorkoutExecution, startWorkoutExecution } from './api/execution'
-import { invalidateTrainingPlanExecutionQueries } from './execution-query-invalidation.js'
 import {
   getMadridCivilDate,
   getNextMadridMidnight,
@@ -17,7 +15,6 @@ export function useWorkoutExecutionStart(
   sessionExecution: Ref<WorkoutExecution | null>,
   plannedDate?: Ref<string | undefined>,
 ) {
-  const queryClient = useQueryClient()
   const isOnline = shallowRef(typeof navigator === 'undefined' ? false : navigator.onLine)
   const isLoading = shallowRef(true)
   const isStarting = shallowRef(false)
@@ -133,7 +130,6 @@ export function useWorkoutExecutionStart(
       closedExecution.value = null
       pendingRequest = null
       statusMessage.value = 'Inicio confirmado por el servidor.'
-      void invalidateTrainingPlanExecutionQueries(queryClient)
     } catch (error) {
       if (error instanceof ApiError && error.code === 'OPEN_EXECUTION_EXISTS') await recover()
       errorMessage.value = startErrorMessage(error)
