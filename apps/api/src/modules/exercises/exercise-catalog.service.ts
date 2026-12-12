@@ -52,6 +52,15 @@ export class ExerciseCatalogService {
     @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
+  /** Public catalogue identifiers, without internal IDs or exercise metadata. */
+  async listPublicKeys(): Promise<{ key: string; name: string }[]> {
+    const rows = await this.keys.find({
+      relations: { exercise: true },
+      order: { key: 'ASC' },
+    })
+    return rows.map(({ key, exercise }) => ({ key, name: exercise.name }))
+  }
+
   async findByKey(key: string, manager?: EntityManager): Promise<ExerciseContract | null> {
     const catalogKey = await (manager?.getRepository(ExerciseCatalogKey) ?? this.keys).findOne({
       where: { key },

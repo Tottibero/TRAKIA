@@ -36,6 +36,10 @@ function createCatalogService() {
   }
   const keyRepository = {
     create: (input) => ({ ...input }),
+    find: async () =>
+      [...keys.values()]
+        .sort((left, right) => left.key.localeCompare(right.key))
+        .map((catalogKey) => ({ ...catalogKey, exercise: exercises.get(catalogKey.exerciseId) })),
     findOne: async ({ where }) => {
       const key = keys.get(where.key)
       if (!key) return null
@@ -70,6 +74,31 @@ test('creates a catalog exercise with its own UUID and exact key', async () => {
   assert.match(result.exercise.id, /^[0-9a-f-]{36}$/)
   assert.notEqual(result.exercise.id, 'abcdefghijk')
   assert.deepEqual(await service.findByKey(definition.key), result.exercise)
+})
+
+test('lists stable catalog keys in order with only their key and exercise name', async () => {
+  const { service } = createCatalogService()
+  const zeta = await service.createFromDefinition({ ...definition, key: 'zeta-squat', name: 'Sentadilla' })
+  await service.assignKey(zeta.exercise.id, 'beta-squat')
+  await service.createFromDefinition({ ...definition, key: 'alpha-squat', name: 'Sentadilla frontal' })
+
+  const result = await service.listPublicKeys()
+
+  assert.deepEqual(result, [
+    { key: 'alpha-squat', name: 'Sentadilla frontal' },
+    { key: 'beta-squat', name: 'Sentadilla' },
+    { key: 'zeta-squat', name: 'Sentadilla' },
+  ])
+  assert.deepEqual(
+    [...new Set(result.map(({ key }) => key))],
+    result.map(({ key }) => key),
+  )
+  assert.deepEqual(Object.keys(result[0]), ['key', 'name'])
+})
+
+test('lists an empty catalog as an empty array', async () => {
+  const { service } = createCatalogService()
+  assert.deepEqual(await service.listPublicKeys(), [])
 })
 
 test('returns the existing definition without rewriting it when semantically equal', async () => {

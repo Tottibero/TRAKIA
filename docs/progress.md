@@ -1,5 +1,9 @@
 # Progreso
 
+## HC-12 — Claves públicas del catálogo
+
+[HC-12-01](tasks/HC-12/HC-12-01.md) está completada y aceptada: endpoint público mínimo de claves/nombres; `pnpm check`, integración HTTP en `trakia_test` y auditoría arquitectónica sin hallazgos. Commit de cierre y PR hacia `main` en preparación; no se ha fusionado ni desplegado.
+
 ## HC-11 — Recuperación de sesiones
 
 [HC-11-01](tasks/HC-11/HC-11-01.md) sigue en revisión: `pnpm test:integration` pasa 33/33 en `trakia_test` tras alinear las credenciales de `pg.Pool` con `getDatabaseConfig`; smoke HTTP y auditoría arquitectónica pasan. El smoke manual Android queda pendiente para después del despliegue; el payload/build originales siguen sin confirmarse. Se conserva documentada la relación histórica del registro de idempotencia con las sesiones retiradas; no se modificó producción.
