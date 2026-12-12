@@ -1,10 +1,21 @@
 import { BadRequestException, Controller, Get, NotFoundException, Param } from '@nestjs/common'
 import { ExerciseEnrichmentPathParamsSchema } from '@trakia/contracts'
+import { Public } from '../../config/public-route.decorator.js'
+import { ExerciseCatalogService } from './exercise-catalog.service.js'
 import { ExerciseEnrichmentService } from './exercise-enrichment.service.js'
 
 @Controller('exercises')
 export class ExercisesController {
-  constructor(private readonly enrichment: ExerciseEnrichmentService) {}
+  constructor(
+    private readonly catalog: ExerciseCatalogService,
+    private readonly enrichment: ExerciseEnrichmentService,
+  ) {}
+
+  @Get('keys')
+  @Public()
+  async getKeys() {
+    return this.catalog.listPublicKeys()
+  }
 
   @Get(':exerciseKey/enrichment')
   async getEnrichment(@Param() params: unknown) {
