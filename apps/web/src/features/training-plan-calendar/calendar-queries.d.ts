@@ -8,5 +8,12 @@ export const trainingPlanQueryKeys: {
   session: (planId: string, sessionId: string) => readonly ['training-plans', 'session', string, string]
 }
 
+export const trainingPlanSessionQueryPolicy: {
+  retry: false
+  retryOnMount: false
+  refetchOnWindowFocus: false
+  refetchOnReconnect: false
+}
+
 export function invalidateTrainingPlanQueries(queryClient: QueryClient): Promise<void>
 export function trainingPlanHomeLocation(startDate: PlanDate): RouteLocationRaw

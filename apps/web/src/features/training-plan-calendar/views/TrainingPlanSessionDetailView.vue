@@ -6,7 +6,11 @@ import AppPageShell from '@/shared/components/AppPageShell.vue'
 import { useAuth } from '@/features/auth'
 import { TrainingPlanSessionPathParamsSchema } from '@trakia/contracts'
 import { useTrainingPlanSession } from '../useTrainingPlanSession'
-import { WorkoutExecutionSummary, WorkoutStartAction } from '@/features/workout-execution'
+import {
+  WorkoutExecutionSummary,
+  WorkoutStartAction,
+  useWorkoutExecutionRecovery,
+} from '@/features/workout-execution'
 import SessionBlockDetail from '../components/SessionBlockDetail.vue'
 import SessionRescheduleAction from '../components/SessionRescheduleAction.vue'
 import { formatSessionDate } from '../session-detail-presentation.js'
@@ -23,6 +27,8 @@ const pathParams = computed(() =>
 const planId = computed(() => (pathParams.value.success ? pathParams.value.data.planId : undefined))
 const sessionId = computed(() => (pathParams.value.success ? pathParams.value.data.sessionId : undefined))
 const sessionQuery = useTrainingPlanSession(planId, sessionId)
+const recoverySessionName = computed(() => sessionQuery.data.value?.plan.name)
+const executionRecovery = useWorkoutExecutionRecovery(recoverySessionName)
 const startErrorMessage = shallowRef<string | null>(null)
 const homeLocation = computed(() => {
   const week = parseWeekStart(route.query.week)
@@ -49,10 +55,15 @@ const sessionStatusClass = computed(() => {
 const isNotFound = computed(
   () => sessionQuery.error.value instanceof ApiError && sessionQuery.error.value.status === 404,
 )
+const isResponseValidationError = computed(
+  () => sessionQuery.error.value instanceof Error && sessionQuery.error.value.name === 'ZodError',
+)
 const initialErrorMessage = computed(() =>
   isNotFound.value
     ? 'No encontramos esta sesión en el plan indicado.'
-    : 'No se pudo cargar el detalle de la sesión.',
+    : isResponseValidationError.value
+      ? 'La respuesta del servidor no cumple el contrato esperado. Reintenta la carga o recupera la ejecución abierta.'
+      : 'No se pudo cargar el detalle de la sesión.',
 )
 </script>
 
@@ -114,12 +125,34 @@ const initialErrorMessage = computed(() =>
         </section>
         <div
           v-else-if="sessionQuery.isPending.value && !sessionQuery.data.value"
-          class="mt-6 flex min-h-14 items-center gap-3 rounded-md border border-[var(--trakia-border)] bg-[var(--trakia-surface)] px-4 text-sm text-[var(--trakia-muted)]"
+          class="mt-6 grid min-h-14 gap-3 rounded-md border border-[var(--trakia-border)] bg-[var(--trakia-surface)] px-4 py-4 text-sm text-[var(--trakia-muted)]"
           role="status"
           aria-live="polite"
         >
-          <span class="size-2 animate-pulse rounded-full bg-[var(--trakia-accent)]" aria-hidden="true"></span>
-          Cargando detalle de la sesión…
+          <div class="flex items-center gap-3">
+            <span
+              class="size-2 animate-pulse rounded-full bg-[var(--trakia-accent)]"
+              aria-hidden="true"
+            ></span>
+            Cargando detalle de la sesión…
+          </div>
+          <button
+            class="inline-flex min-h-11 w-fit items-center rounded-md border border-[var(--trakia-border)] px-4 font-medium text-[var(--trakia-text)] transition hover:bg-[var(--trakia-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)]"
+            type="button"
+            :disabled="executionRecovery.isRecovering.value"
+            @click="executionRecovery.recover"
+          >
+            {{
+              executionRecovery.isRecovering.value ? 'Comprobando ejecución…' : 'Recuperar ejecución iniciada'
+            }}
+          </button>
+          <p
+            v-if="executionRecovery.message.value"
+            class="text-sm"
+            :role="executionRecovery.isError.value ? 'alert' : 'status'"
+          >
+            {{ executionRecovery.message.value }}
+          </p>
         </div>
         <section
           v-else-if="sessionQuery.isError.value && !sessionQuery.data.value"
@@ -131,14 +164,35 @@ const initialErrorMessage = computed(() =>
             {{ isNotFound ? 'Sesión no disponible' : 'No se pudo cargar la sesión' }}
           </h1>
           <p class="mt-2 text-sm leading-6 text-stone-300">{{ initialErrorMessage }}</p>
-          <button
-            v-if="!isNotFound"
-            class="mt-4 inline-flex min-h-11 items-center rounded-md border border-rose-100/40 px-4 text-sm font-medium text-rose-100 transition hover:bg-rose-100/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-200"
-            type="button"
-            @click="sessionQuery.refetch()"
+          <div class="mt-4 flex flex-wrap gap-3">
+            <button
+              v-if="!isNotFound"
+              class="inline-flex min-h-11 items-center rounded-md border border-rose-100/40 px-4 text-sm font-medium text-rose-100 transition hover:bg-rose-100/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-200"
+              type="button"
+              @click="sessionQuery.refetch()"
+            >
+              Reintentar carga
+            </button>
+            <button
+              class="inline-flex min-h-11 items-center rounded-md border border-[var(--trakia-border)] px-4 text-sm font-medium text-[var(--trakia-text)] transition hover:bg-[var(--trakia-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--trakia-focus)]"
+              type="button"
+              :disabled="executionRecovery.isRecovering.value"
+              @click="executionRecovery.recover"
+            >
+              {{
+                executionRecovery.isRecovering.value
+                  ? 'Comprobando ejecución…'
+                  : 'Recuperar ejecución iniciada'
+              }}
+            </button>
+          </div>
+          <p
+            v-if="executionRecovery.message.value"
+            class="mt-3 text-sm leading-6 text-stone-300"
+            :role="executionRecovery.isError.value ? 'alert' : 'status'"
           >
-            Reintentar
-          </button>
+            {{ executionRecovery.message.value }}
+          </p>
         </section>
 
         <template v-else-if="sessionQuery.data.value">

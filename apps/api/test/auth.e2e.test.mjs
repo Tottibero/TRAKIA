@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Pool } from 'pg'
 import * as argon2 from 'argon2'
+import { getDatabaseConfig } from '../dist/config/database-config.js'
 import { getIntegrationProcessEnvironment } from '../../../scripts/integration-database.mjs'
 
 let apiProcess
@@ -104,7 +105,15 @@ async function stopIsolatedApi(process) {
 
 before(async () => {
   const env = getIntegrationProcessEnvironment()
-  pool = new Pool({ connectionString: env.DATABASE_URL })
+  const database = getDatabaseConfig(env)
+  pool = new Pool({
+    host: database.host,
+    port: database.port,
+    database: database.database,
+    user: database.username,
+    password: database.password,
+    ssl: database.ssl,
+  })
   userId = randomUUID()
   const passwordHash = await argon2.hash(password, {
     type: argon2.argon2id,

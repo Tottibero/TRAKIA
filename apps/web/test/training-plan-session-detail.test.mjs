@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { QueryClient, QueryObserver } from '@tanstack/vue-query'
 import { TrainingPlanSessionDetailSchema } from '@trakia/contracts'
+import { trainingPlanSessionQueryPolicy } from '../src/features/training-plan-calendar/calendar-queries.js'
 import {
   describeExerciseMetrics,
   describeSessionBlock,
@@ -26,6 +28,10 @@ const plannedExerciseView = readFileSync(
 )
 const sessionBlockView = readFileSync(
   new URL('../src/features/training-plan-calendar/components/SessionBlockDetail.vue', import.meta.url),
+  'utf8',
+)
+const sessionDetailView = readFileSync(
+  new URL('../src/features/training-plan-calendar/views/TrainingPlanSessionDetailView.vue', import.meta.url),
   'utf8',
 )
 
@@ -180,5 +186,67 @@ test('detail contract accepts all block variants and rejects malformed path iden
       session: { ...detail.session, id: 'not-a-uuid' },
     }).success,
     false,
+  )
+})
+
+test('a 200 response rejected by the detail contract becomes a recoverable error without automatic request loops', async () => {
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (input, init) => {
+    requests.push({ input, init })
+    return new Response(JSON.stringify({ plan: {}, session: {} }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 0 } } })
+  const queryKey = [
+    'training-plans',
+    'session',
+    'b3b21818-27ac-4fe7-a973-88fd28c56d91',
+    'e9fda47c-ce0b-4baa-8315-7bb01b0e0f6c',
+  ]
+  const observer = new QueryObserver(queryClient, {
+    queryKey,
+    enabled: false,
+    queryFn: async () => {
+      const response = await fetch('/api/training-plans/plan/sessions/session')
+      return TrainingPlanSessionDetailSchema.parse(await response.json())
+    },
+    ...trainingPlanSessionQueryPolicy,
+  })
+
+  try {
+    const firstAttempt = await observer.refetch()
+    assert.equal(firstAttempt.isError, true)
+    assert.equal(firstAttempt.isPending, false)
+    assert.equal(queryClient.getQueryState(queryKey)?.status, 'error')
+    assert.equal(requests.length, 1)
+
+    const manualRetry = await observer.refetch()
+    assert.equal(manualRetry.isError, true)
+    assert.equal(manualRetry.isPending, false)
+    assert.equal(requests.length, 2)
+  } finally {
+    observer.destroy()
+    queryClient.clear()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('loading and error states can recover a started execution independently of session detail', () => {
+  assert.match(sessionDetailView, /useWorkoutExecutionRecovery\(recoverySessionName\)/)
+  assert.match(
+    sessionDetailView,
+    /sessionQuery\.isPending\.value && !sessionQuery\.data\.value[\s\S]*?Recuperar ejecución iniciada/,
+  )
+  assert.match(
+    sessionDetailView,
+    /sessionQuery\.isError\.value && !sessionQuery\.data\.value[\s\S]*?Recuperar ejecución iniciada/,
+  )
+  assert.match(
+    sessionDetailView,
+    /isResponseValidationError[\s\S]*?La respuesta del servidor no cumple el contrato esperado/,
   )
 })
