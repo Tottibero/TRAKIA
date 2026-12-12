@@ -1,0 +1,240 @@
+[
+  {
+    "key": "ankle-dorsiflexion-rock",
+    "name": "Movilidad de tobillo en apoyo",
+    "description": "Lleva la rodilla hacia delante sin despegar el talón. Repeticiones por lado.",
+    "category": "mobility",
+    "supportedMetrics": [
+      "reps"
+    ]
+  },
+  {
+    "key": "bird-dog",
+    "name": "Bird dog",
+    "description": "En cuadrupedia extiende brazo y pierna contrarios sin rotar el tronco. Por lado.",
+    "category": "functional",
+    "supportedMetrics": [
+      "reps"
+    ]
+  },
+  {
+    "key": "bodyweight-squat",
+    "name": "Sentadilla con peso corporal",
+    "description": "Sentadilla controlada sin carga; conserva el apoyo del pie.",
+    "category": "functional",
+    "supportedMetrics": [
+      "reps"
+    ]
+  },
+  {
+    "key": "bodyweight-step-back-lunge",
+    "name": "Zancada atrás sin carga",
+    "description": "Da un paso atrás y vuelve, con control; repeticiones por pierna.",
+    "category": "functional",
+    "supportedMetrics": [
+      "reps"
+    ]
+  },
+  {
+    "key": "cat-cow",
+    "name": "Gato-vaca",
+    "description": "En cuadrupedia, alterna suavemente flexión y extensión de columna.",
+    "category": "mobility",
+    "supportedMetrics": [
+      "reps"
+    ]
+  },
+  {
+    "key": "dead-bug",
+    "name": "Dead bug",
+    "description": "Alterna brazo y pierna contrarios manteniendo la zona lumbar estable. Por lado.",
+    "category": "functional",
+    "supportedMetrics": [
+      "reps"
+    ]
+  },
+  {
+    "key": "dumbbell-floor-press",
+    "name": "Press de pecho con mancuernas en el suelo",
+    "description": "Tumbado en el suelo, baja los codos con control y empuja las mancuernas hacia arriba.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-glute-bridge",
+    "name": "Puente de glúteos con mancuerna",
+    "description": "Tumbado, coloca mancuerna estable sobre caderas y eleva sin hiperextender zona lumbar.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-hammer-curl",
+    "name": "Curl martillo con mancuernas",
+    "description": "Brazos junto al cuerpo, eleva las mancuernas con agarre neutro sin balanceo.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-one-arm-row",
+    "name": "Remo a una mano con mancuerna",
+    "description": "Apoya una mano sobre muslo o banco si existe, espalda neutra; repeticiones por brazo.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-overhead-press",
+    "name": "Press militar con mancuernas de pie",
+    "description": "Aprieta abdomen y glúteos, presiona sin arquear la zona lumbar.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-push-press",
+    "name": "Push press con mancuernas",
+    "description": "Flexiona levemente rodillas y ayuda con piernas para elevar mancuernas sobre la cabeza; usa carga ligera.",
+    "category": "functional",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-reverse-fly",
+    "name": "Aperturas posteriores con mancuernas",
+    "description": "Inclina el tronco con espalda neutra y eleva los brazos lateralmente con poco peso.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-reverse-lunge",
+    "name": "Zancadas atrás con mancuernas",
+    "description": "Alterna pasos atrás y mantén el equilibrio. Repeticiones por pierna.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-romanian-deadlift",
+    "name": "Peso muerto rumano con mancuernas",
+    "description": "Lleva la cadera atrás manteniendo espalda neutra y rodillas ligeramente flexionadas.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "dumbbell-triceps-extension",
+    "name": "Extensión de tríceps con una mancuerna",
+    "description": "Sujeta una mancuerna por encima de la cabeza y flexiona/extiende los codos con control.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "farmer-carry-dumbbells",
+    "name": "Paseo del granjero con mancuernas",
+    "description": "Camina erguido sujetando mancuernas, sin inclinarte. Usa un pasillo despejado.",
+    "category": "functional",
+    "supportedMetrics": [
+      "distance",
+      "weight"
+    ]
+  },
+  {
+    "key": "goblet-squat",
+    "name": "Sentadilla goblet con mancuerna",
+    "description": "Sostén una mancuerna delante del pecho; desciende hasta un rango cómodo.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "high-knee-march",
+    "name": "Marcha de rodillas altas en el sitio",
+    "description": "Marcha activa sin saltar, manteniendo respiración estable.",
+    "category": "cardio",
+    "supportedMetrics": [
+      "duration"
+    ]
+  },
+  {
+    "key": "hip-flexor-kneeling-stretch",
+    "name": "Estiramiento de flexor de cadera arrodillado",
+    "description": "Mantén 30 segundos por lado, pelvis neutra y glúteo de la pierna atrasada activo.",
+    "category": "mobility",
+    "supportedMetrics": [
+      "duration"
+    ]
+  },
+  {
+    "key": "hip-switch-90-90",
+    "name": "Transiciones de cadera 90/90",
+    "description": "Sentado con rodillas flexionadas, cambia ambas piernas de lado controladamente.",
+    "category": "mobility",
+    "supportedMetrics": [
+      "reps"
+    ]
+  },
+  {
+    "key": "side-plank",
+    "name": "Plancha lateral",
+    "description": "Mantén 20–30 segundos por lado con tronco alineado.",
+    "category": "functional",
+    "supportedMetrics": [
+      "duration"
+    ]
+  },
+  {
+    "key": "standing-calf-raise-dumbbell",
+    "name": "Elevación de gemelos con mancuernas",
+    "description": "Sube y baja los talones controladamente sobre suelo estable.",
+    "category": "strength",
+    "supportedMetrics": [
+      "reps",
+      "weight"
+    ]
+  },
+  {
+    "key": "thoracic-rotation-quadruped",
+    "name": "Rotación torácica en cuadrupedia",
+    "description": "Con una mano detrás de la cabeza, gira el tronco sin mover la pelvis. Repeticiones por lado.",
+    "category": "mobility",
+    "supportedMetrics": [
+      "reps"
+    ]
+  },
+  {
+    "key": "worlds-greatest-stretch",
+    "name": "Estiramiento global en zancada con rotación",
+    "description": "En zancada larga, apoya una mano en el suelo y gira el tronco hacia la pierna adelantada. Por lado.",
+    "category": "mobility",
+    "supportedMetrics": [
+      "reps"
+    ]
+  }
+]
