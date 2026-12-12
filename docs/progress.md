@@ -2,7 +2,8 @@
 
 ## HC-12 — Claves públicas del catálogo
 
-[HC-12-01](tasks/HC-12/HC-12-01.md) está completada y aceptada: endpoint público mínimo de claves/nombres; `pnpm check`, integración HTTP en `trakia_test` y auditoría arquitectónica sin hallazgos. Commit de cierre y PR hacia `main` en preparación; no se ha fusionado ni desplegado.
+[HC-12-01](tasks/HC-12/HC-12-01.md) está completada y aceptada: endpoint público mínimo de claves/nombres; `pnpm check`, integración HTTP en `trakia_test` y auditoría arquitectónica sin hallazgos. Fusionada en `main` mediante PR #14.
+[HC-12-02](tasks/HC-12/HC-12-02.md) está completada y aceptada para integración: el endpoint entrega definiciones validadas por contrato; `pnpm test:integration` en `trakia_test`, `pnpm check` y consultas HTTP externas sin credenciales pasan. DNS, TLS y proxy responden; la herramienta web de ChatGPT sigue rechazando las URL sin informar causa. No se modificó CORS ni infraestructura.
 
 ## HC-11 — Recuperación de sesiones
 
