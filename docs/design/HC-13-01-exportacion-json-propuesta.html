@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>HC-13-01 · Propuesta de exportación JSON</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: #f4f1eb;
+        background: #0b0c0c;
+        font-synthesis: none;
+        --surface: #141616;
+        --raised: #1c1f1f;
+        --border: #303434;
+        --muted: #b2b3ae;
+        --red: #c81f19;
+        --green: #b8d9a5;
+        --blue: #a8c7fa;
+        --cyan: #8be9fd;
+        --amber: #f3d28a;
+      }
+
+      * { box-sizing: border-box; }
+      body { margin: 0; min-width: 320px; background: #0b0c0c; }
+      .proposal { width: min(100% - 32px, 1180px); margin: 0 auto; padding: 32px 0 56px; }
+      .proposal > h1 { margin: 0; font-size: 24px; letter-spacing: -0.035em; }
+      .proposal > p { margin: 8px 0 28px; color: var(--muted); line-height: 1.5; }
+      .boards { display: grid; grid-template-columns: minmax(0, 390px) minmax(0, 1fr); align-items: start; gap: 24px; }
+      .board-label { margin: 0 0 10px; color: var(--muted); font-size: 13px; font-weight: 600; }
+      .device { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+      .phone { width: 100%; max-width: 390px; margin: auto; }
+      .desktop { width: 100%; }
+      .appbar { display: flex; min-height: 54px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding: 0 20px; }
+      .brand { font-size: 14px; font-weight: 800; letter-spacing: -0.04em; }
+      .brand span { color: #fe271f; }
+      .user { color: var(--muted); font-size: 12px; }
+      .content { width: min(100%, 620px); margin: 0 auto; padding: 22px 20px 24px; }
+      .desktop .content { width: min(100%, 680px); padding: 28px 28px 30px; }
+      h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+      .metadata { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 5px; color: var(--muted); font-size: 13px; }
+      .status { display: inline-flex; min-height: 24px; align-items: center; gap: 5px; border-radius: 999px; background: #20271d; padding: 2px 9px; color: var(--green); font-size: 12px; font-weight: 600; }
+      .status svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .totals { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 0; border-block: 1px solid var(--border); padding: 10px 0; }
+      .pill { border-radius: 7px; background: var(--raised); padding: 6px 8px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .pill b { margin-left: 4px; font-size: 14px; }
+      .blue { color: var(--blue); }
+      .cyan { color: var(--cyan); }
+      .amber { color: var(--amber); }
+      .export { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: center; gap: 9px; margin-top: 16px; border: 1px solid transparent; border-radius: 8px; background: var(--red); color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+      .export:hover { background: #a91c17; }
+      .export:focus-visible { outline: 2px solid #fe514a; outline-offset: 3px; }
+      .export svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .feedback { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: var(--green); font-size: 13px; line-height: 1.4; }
+      .feedback svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      h3 { margin: 23px 0 0; font-size: 14px; font-weight: 600; }
+      .exercise { padding: 13px 0 12px; }
+      .exercise + .exercise { border-top: 1px solid var(--border); }
+      .exercise-name { font-size: 15px; font-weight: 600; }
+      .result { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 9px; }
+      .result-label { margin-right: 2px; color: var(--muted); font-size: 13px; }
+      .small-pill { border-radius: 7px; background: var(--raised); padding: 5px 7px; font-size: 12px; }
+      .missing { color: var(--muted); font-size: 13px; }
+      .back { display: flex; min-height: 48px; align-items: center; justify-content: center; margin-top: 12px; border: 1px solid var(--border); border-radius: 8px; color: #f4f1eb; font-size: 14px; font-weight: 600; text-decoration: none; }
+      .desktop .export { width: auto; min-width: 240px; padding: 0 18px; }
+      .desktop .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+      .desktop .feedback { margin: 0; }
+      .desktop .back { width: 240px; }
+      @media (max-width: 760px) {
+        .proposal { width: min(100% - 24px, 390px); padding-top: 22px; }
+        .proposal > h1 { font-size: 20px; }
+        .boards { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+        .desktop .content { padding: 22px 20px 24px; }
+        .desktop .actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
+        .desktop .export, .desktop .back { width: 100%; }
+        .desktop .feedback { margin: 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="proposal">
+      <h1>Exportar sesión JSON</h1>
+      <p>Propuesta aislada · resumen de sesión completada · sin conexión a datos ni acciones productivas</p>
+      <div class="boards">
+        <section aria-labelledby="mobile-title">
+          <h2 class="board-label" id="mobile-title">Móvil · 390 px</h2>
+          <div class="device phone">
+            <header class="appbar"><span class="brand">TRAK<span>IA</span></span><span class="user">Cuenta</span></header>
+            <div class="content">
+              <h2>Fuerza · tren superior</h2>
+              <div class="metadata"><time datetime="2026-12-13T11:42:00+01:00">13 dic 2026, 11:42</time><span aria-hidden="true">·</span><span class="status"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" /></svg>Finalizada</span></div>
+              <div class="totals" aria-label="Resumen de resultados">
+                <span class="pill amber">Tiempo <b>38 min</b></span>
+                <span class="pill blue">Series <b>4</b></span>
+                <span class="pill blue">Repeticiones <b>32</b></span>
+              </div>
+              <button class="export" type="button">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" /></svg>
+                Exportar sesión JSON
+              </button>
+              <p class="feedback" role="status"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 8.5 3 3 7-7" /></svg>Descarga iniciada</p>
+              <h3>Resultados</h3>
+              <div class="exercise">
+                <div class="exercise-name">Press banca</div>
+                <div class="result"><span class="result-label">Serie 1</span><span class="small-pill blue">8 repeticiones</span><span class="small-pill cyan">40 kg</span><span class="small-pill amber">RPE 7</span></div>
+                <div class="result"><span class="result-label">Serie 2</span><span class="small-pill blue">8 repeticiones</span><span class="small-pill cyan">42.5 kg</span></div>
+              </div>
+              <a class="back" href="#">Volver al calendario</a>
+            </div>
+          </div>
+        </section>
+        <section aria-labelledby="desktop-title">
+          <h2 class="board-label" id="desktop-title">Escritorio · 1440 px</h2>
+          <div class="device desktop">
+            <header class="appbar"><span class="brand">TRAK<span>IA</span></span><span class="user">Cuenta</span></header>
+            <div class="content">
+              <h2>Fuerza · tren superior</h2>
+              <div class="metadata"><time datetime="2026-12-13T11:42:00+01:00">13 dic 2026, 11:42</time><span aria-hidden="true">·</span><span class="status"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" /></svg>Finalizada</span></div>
+              <div class="totals" aria-label="Resumen de resultados">
+                <span class="pill amber">Tiempo <b>38 min</b></span>
+                <span class="pill blue">Series <b>4</b></span>
+                <span class="pill blue">Repeticiones <b>32</b></span>
+              </div>
+              <div class="actions">
+                <button class="export" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" /></svg>Exportar sesión JSON</button>
+                <p class="feedback" role="status"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 8.5 3 3 7-7" /></svg>Descarga iniciada</p>
+              </div>
+              <h3>Resultados</h3>
+              <div class="exercise">
+                <div class="exercise-name">Press banca</div>
+                <div class="result"><span class="result-label">Serie 1</span><span class="small-pill blue">8 repeticiones</span><span class="small-pill cyan">40 kg</span><span class="small-pill amber">RPE 7</span></div>
+                <div class="result"><span class="result-label">Serie 2</span><span class="small-pill blue">8 repeticiones</span><span class="small-pill cyan">42.5 kg</span></div>
+              </div>
+              <a class="back" href="#">Volver al calendario</a>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

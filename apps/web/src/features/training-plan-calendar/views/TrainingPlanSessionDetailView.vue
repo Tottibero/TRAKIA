@@ -226,6 +226,7 @@ const initialErrorMessage = computed(() =>
             v-if="sessionQuery.data.value.session.execution?.status === 'completed'"
             :execution="sessionQuery.data.value.session.execution"
             :session-name="sessionQuery.data.value.plan.name"
+            :session-date="sessionQuery.data.value.session.date"
             :calendar-to="homeLocation"
             class="pt-5"
           />

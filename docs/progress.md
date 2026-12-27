@@ -1,5 +1,9 @@
 # Progreso
 
+## HC-13 — Exportación de resultados deportivos
+
+[HC-13-01](tasks/HC-13/HC-13-01.md) está completada: exportación JSON local de solo lectura, con planificación, ejecución, omisiones y datos no registrados diferenciados. `pnpm check`, revisión responsive/accesible y auditoría arquitectónica sin hallazgos bloqueantes; aceptada por el propietario.
+
 ## HC-12 — Claves públicas del catálogo
 
 [HC-12-01](tasks/HC-12/HC-12-01.md) está completada y aceptada: endpoint público mínimo de claves/nombres; `pnpm check`, integración HTTP en `trakia_test` y auditoría arquitectónica sin hallazgos. Fusionada en `main` mediante PR #14.

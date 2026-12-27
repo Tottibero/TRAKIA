@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, type DeepReadonly } from 'vue'
+import { computed, ref, type DeepReadonly } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import type { WorkoutExecution } from '@trakia/contracts'
 import { formatDuration, summarizeClosedExecution } from '../execution-summary.js'
 import { metricPillColorClass } from '../../../shared/utils/metric-pill-presentation'
+import { downloadWorkoutSessionJson } from '../session-export.js'
 
 const props = defineProps<{
   execution: DeepReadonly<WorkoutExecution>
   sessionName: string
+  sessionDate?: string
   calendarTo?: RouteLocationRaw
 }>()
 
 const summary = computed(() => summarizeClosedExecution(props.execution))
+const exportMessage = ref('')
+const exportError = ref('')
 const finishedLabel = computed(() => {
   const value = summary.value.finishedAt
   return value
@@ -59,6 +63,20 @@ function metricTone(detail: string): string {
   if (metricClass) return metricClass
   if (/Duración|de trabajo|\d+ s$/.test(detail)) return 'execution-summary__metric--time'
   return ''
+}
+
+function exportSession(): void {
+  exportMessage.value = ''
+  exportError.value = ''
+  try {
+    downloadWorkoutSessionJson(props.execution, {
+      sessionName: props.sessionName,
+      sessionDate: props.sessionDate,
+    })
+    exportMessage.value = 'Descarga iniciada.'
+  } catch {
+    exportError.value = 'No se pudo preparar o iniciar la descarga. Vuelve a intentarlo.'
+  }
 }
 </script>
 
@@ -118,6 +136,21 @@ function metricTone(detail: string): string {
         <strong>{{ total.value }}</strong>
       </li>
     </ul>
+
+    <div class="execution-summary__export">
+      <button class="execution-summary__export-button" type="button" @click="exportSession">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+          <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" />
+        </svg>
+        Exportar sesión JSON
+      </button>
+      <p v-if="exportMessage" class="execution-summary__export-message" role="status" aria-live="polite">
+        {{ exportMessage }}
+      </p>
+      <p v-if="exportError" class="execution-summary__export-error" role="alert">
+        {{ exportError }}
+      </p>
+    </div>
 
     <section
       v-if="summary.exercises.length"
@@ -310,6 +343,63 @@ function metricTone(detail: string): string {
   list-style: none;
 }
 
+.execution-summary__export {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.execution-summary__export-button {
+  display: inline-flex;
+  width: 100%;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--trakia-radius-control);
+  background: var(--trakia-accent-action);
+  padding: 0.75rem 1rem;
+  color: var(--trakia-accent-action-foreground);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease-out;
+}
+
+.execution-summary__export-button svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.execution-summary__export-button:hover {
+  background: var(--trakia-accent-action-hover);
+}
+
+.execution-summary__export-button:focus-visible {
+  outline: 2px solid var(--trakia-focus);
+  outline-offset: 2px;
+}
+
+.execution-summary__export-message,
+.execution-summary__export-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.execution-summary__export-message {
+  color: var(--trakia-success);
+}
+
+.execution-summary__export-error {
+  color: var(--trakia-warning);
+}
+
 .execution-summary__results,
 .execution-summary__incidents {
   min-width: 0;
@@ -438,8 +528,15 @@ function metricTone(detail: string): string {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .execution-summary__calendar-link {
+  .execution-summary__calendar-link,
+  .execution-summary__export-button {
     transition: none;
+  }
+}
+
+@media (min-width: 40rem) {
+  .execution-summary__export-button {
+    width: 15rem;
   }
 }
 </style>
